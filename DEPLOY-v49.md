@@ -59,14 +59,30 @@ itu menjadi `false`, lalu deploy. Tidak ada perubahan lain yang perlu.
 ### B-1. Kredensial Spotify (±10 menit, gratis)
 
 1. Buka `developer.spotify.com/dashboard` → masuk dengan akun Spotify Anda → **Create app**.
-2. Nama app apa saja (mis. "MSFX Music Room"). Redirect URI **tidak diperlukan** — v49 memakai
-   *Client Credentials*, bukan login pengguna Spotify.
-3. Buka app itu → **Settings** → salin **Client ID** dan **Client Secret**.
-4. Netlify → site Community → **Site configuration → Environment variables**, tambahkan pada
-   **keempat context** (production, deploy-preview, branch-deploy, dev):
+2. Isi formulirnya:
+   * **App name** — bebas, mis. `MSFX Music Room`
+   * **App description** — bebas, mis. `Pencarian lagu untuk Music Room MSFX Trade Circle`
+   * **Redirect URI** — **wajib diisi formulirnya**, walaupun v49 TIDAK memakainya (kita pakai
+     *Client Credentials*, bukan login pengguna Spotify). Isi dengan URL situs Community Anda,
+     mis. `https://msfxchatcenter.netlify.app/`. Spotify **tidak lagi menerima** `localhost`.
+   * **Website** — opsional, boleh dikosongkan
+   * **Which API/SDKs are you planning to use?** — centang **Web API** saja. Jangan centang
+     Web Playback SDK: pemutaran kita lewat Embed, yang tidak perlu didaftarkan.
+   * Centang persetujuan Developer Terms of Service → **Save**
+3. Buka app itu → **Settings** → **Client ID** langsung terlihat; **Client Secret** muncul setelah
+   menekan **View client secret**.
+4. Netlify → project Community → **Project configuration → Environment variables** → **Add a variable**:
    * `SPOTIFY_CLIENT_ID`
    * `SPOTIFY_CLIENT_SECRET`
-5. **Deploy ulang** (env var baru tidak berlaku pada deploy yang sudah jadi).
+
+   Pilih **"Same value for all deploy contexts"**, dan pastikan **scope**-nya mencakup **Functions** —
+   di situlah function `spotify` membacanya. Kalau scope dibatasi hanya ke *Builds*, function tetap
+   membalas `503 not_configured`.
+5. **Deploy ulang.** Env var baru hanya berlaku pada build berikutnya, bukan pada deploy yang sudah jadi.
+   Netlify → **Deploys** → **Trigger deploy** → **Deploy site**.
+
+> **Jangan taruh Client Secret di `netlify.toml`.** Berkas itu ikut ter-commit ke GitHub, jadi
+> secret-nya akan ikut terbaca siapa pun yang membuka repo. Env var Netlify tidak ikut ter-commit.
 
 **Jangan pernah menaruh Client Secret di `index.html` atau berkas mana pun yang dikirim ke browser.**
 Itu persis kesalahan yang menjadi blocker B-1 (Finnhub) dan B-8 (Twelve Data): key yang pernah
