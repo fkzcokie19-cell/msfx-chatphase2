@@ -42,7 +42,18 @@ ok("p.scdn.co" not in MR and "p.scdn.co" not in IDX and "p.scdn.co" not in FN,
    "A3 tidak ada host audio Spotify (p.scdn.co) di mana pun")
 ok(not re.search(r"new\s+Audio\s*\(|<audio", MR), "A4 modul musik tidak membuat elemen audio sendiri")
 ok("open.spotify.com/embed/iframe-api" in MR, "A5 pemutaran memakai Spotify Embed iFrame API resmi")
-ok("spotify:track:" in MR, "A6 lagu dimuat lewat URI track resmi (loadUri), bukan stream mentah")
+ok("spotify:track:" in MR, "A6 lagu dimuat lewat URI track resmi, bukan stream mentah")
+# A7-A11: pemakaian API Embed. Dokumentasi resmi HANYA menyebut loadEntity dan togglePlay;
+# loadUri/play/resume/pause/seek tidak dijamin ada. Bug nyata pernah terjadi di sini:
+# controller dibuat tanpa `uri` dan lagu dimuat dengan loadUri saja, sehingga pemutar tidak pernah berbunyi.
+ok("loadEntity" in MR, "A7 memakai loadEntity (nama resmi saat ini)")
+ok(MR.index("loadEntity") < MR.index("loadUri"), "A8 loadEntity dicoba LEBIH DULU, loadUri hanya cadangan")
+ok("if (uri) o.uri = uri;" in MR, "A9 createController menerima uri (contoh resmi selalu menyertakannya)")
+ok("const can = (c, m) => !!(c && typeof c[m] === \"function\");" in MR,
+   "A10 setiap metode controller diperiksa keberadaannya sebelum dipanggil")
+for _m in ["goPlay", "goPause", "goSeek"]:
+    ok(_m in MR, "A11 pembungkus berpenjaga tersedia: %s" % _m)
+ok("seekOff" in MR, "A12 ketidaktersediaan seek diakui apa adanya di layar, bukan didiamkan")
 
 # ---------- B. kredensial ----------
 # Menyebut NAMA env var di pesan diagnostik klien itu disengaja dan tidak membocorkan apa pun —

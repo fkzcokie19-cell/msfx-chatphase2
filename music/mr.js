@@ -70,25 +70,68 @@ function embedApi() {
   }).catch(e => { apiPromise = null; throw e; });
   return apiPromise;
 }
-async function ensureCtrl() {
+/* Dokumentasi resmi Embed hanya MENYEBUT dua metode controller: loadEntity (menerima URI maupun
+   URL penuh) dan togglePlay(). Nama lama loadUri serta play/resume/pause/seek TIDAK dijamin ada.
+   Karena itu setiap metode diperiksa dulu sebelum dipanggil, dan selalu ada jalan mundur:
+   membuat ulang controller dengan uri baru — itu satu-satunya cara memuat lagu yang pasti ada,
+   sebab createController memang menerima uri di options. */
+const can = (c, m) => !!(c && typeof c[m] === "function");
+let seekOff = false;           // true bila perangkat/versi Embed ini tidak menyediakan seek
+
+function mkCtrl(api, slot, uri) {
+  return new Promise(res => {
+    const o = { width: "100%", height: 80 };
+    if (uri) o.uri = uri;                                   // contoh resmi SELALU menyertakan uri
+    api.createController(slot, o, c => res(c));
+  });
+}
+function wireCtrl(c) {
+  try {
+    c.addListener("playback_update", e => {
+      const d = e && e.data; if (!d) return;
+      root && root.querySelectorAll("[data-mr=localpos]").forEach(el => { el.textContent = mmss(d.position || 0); });
+    });
+  } catch (e) {}
+  return c;
+}
+async function ensureCtrl(trackId) {
   if (ctrl) return ctrl;
   const api = await embedApi();
   const host = root && root.querySelector("[data-mr=embed]");
   if (!host) throw new Error("Panel belum siap.");
   host.innerHTML = '<div data-mr=embedslot></div>';
-  const slot = host.querySelector("[data-mr=embedslot]");
-  ctrl = await new Promise(res => {
-    api.createController(slot, { width: "100%", height: 80 }, c => res(c));
-  });
-  ctrlEl = slot;
-  try {
-    ctrl.addListener("playback_update", e => {
-      const d = e && e.data; if (!d) return;
-      root && root.querySelectorAll("[data-mr=localpos]").forEach(el => { el.textContent = mmss(d.position || 0); });
-    });
-  } catch (e) {}
+  ctrlEl = host.querySelector("[data-mr=embedslot]");
+  ctrl = wireCtrl(await mkCtrl(api, ctrlEl, trackId ? "spotify:track:" + trackId : ""));
   return ctrl;
 }
+/* Muat lagu ke pemutar. Urutan: loadEntity -> loadUri -> buat ulang controller. */
+async function showTrack(id) {
+  if (!id) return false;
+  const uri = "spotify:track:" + id;
+  const c = await ensureCtrl(id);
+  if (can(c, "loadEntity")) {
+    try { c.loadEntity(uri); return true; } catch (e) {}
+    try { c.loadEntity({ type: "track", id: id, uri: uri }); return true; } catch (e) {}
+  }
+  if (can(c, "loadUri")) { try { c.loadUri(uri); return true; } catch (e) {} }
+  // jalan mundur terakhir: bangun ulang pemutar dengan uri yang diminta
+  try {
+    const api = await embedApi();
+    const host = root && root.querySelector("[data-mr=embed]");
+    if (!host) return false;
+    try { can(ctrl, "destroy") && ctrl.destroy(); } catch (e) {}
+    host.innerHTML = '<div data-mr=embedslot></div>';
+    ctrlEl = host.querySelector("[data-mr=embedslot]");
+    ctrl = wireCtrl(await mkCtrl(api, ctrlEl, uri));
+    return true;
+  } catch (e) { return false; }
+}
+/* play/pause/seek hanya dipakai bila benar-benar tersedia. Kalau seek tidak ada, room tetap
+   berbagi "sedang memutar apa" — hanya posisinya yang tidak bisa disamakan. Itu dikatakan apa adanya
+   di layar, bukan didiamkan seolah-olah sinkron padahal tidak. */
+function goPlay(c) { if (can(c, "resume")) return c.resume(); if (can(c, "play")) return c.play(); if (can(c, "togglePlay")) return c.togglePlay(); }
+function goPause(c) { if (can(c, "pause")) return c.pause(); if (can(c, "togglePlay")) return c.togglePlay(); }
+function goSeek(c, ms) { if (can(c, "seek")) { try { c.seek(ms / 1000); return true; } catch (e) {} } seekOff = true; return false; }
 
 /* ---------- keadaan room ---------- */
 const hasTrack = () => !!(room && room.trackId);
@@ -147,26 +190,26 @@ function renewLease() { if (meIsDj()) write({ djUntil: leaseTs(), keepDj: true, 
 /* ---------- menyamakan pemutar lokal dengan keadaan room ---------- */
 async function syncPlayer(force) {
   if (!open_ || !joined || !syncMode() || !hasTrack()) return;
-  let c; try { c = await ensureCtrl(); } catch (e) { return; }
   const key = room.trackId + "|" + msOf(room.startedAt) + "|" + (room.paused ? "p" : "r") + "|" + (room.posMs || 0);
   const newTrack = !lastKey.startsWith(room.trackId + "|");
   if (!force && key === lastKey) return;
   lastKey = key;
   const pos = Math.min(room.trackMs || 3600000, targetPos());
-  try {
-    if (newTrack || force) {
-      c.loadUri("spotify:track:" + room.trackId);
-      setTimeout(() => { try { c.seek(pos / 1000); if (!room.paused) c.resume ? c.resume() : c.play(); else c.pause(); } catch (e) {} }, 700);
-    } else {
-      c.seek(pos / 1000);
-      if (room.paused) c.pause(); else { c.resume ? c.resume() : c.play(); }
-    }
-  } catch (e) {}
+  if (newTrack || force) {
+    const okLoad = await showTrack(room.trackId);
+    if (!okLoad) { lastWriteErr = "Pemutar Spotify tidak bisa memuat lagu di perangkat ini."; paint(); return; }
+    setTimeout(() => { goSeek(ctrl, pos); if (!room.paused) goPlay(ctrl); else goPause(ctrl); paint(); }, 900);
+    return;
+  }
+  let c; try { c = await ensureCtrl(room.trackId); } catch (e) { return; }
+  goSeek(c, pos);
+  if (room.paused) goPause(c); else goPlay(c);
 }
 async function joinListen() {
   joined = true; paint();
-  try { await ensureCtrl(); } catch (e) { joined = false; lastWriteErr = e.message || "Spotify Embed gagal dimuat."; paint(); return; }
-  if (syncMode()) syncPlayer(true); else if (hasTrack()) { try { ctrl.loadUri("spotify:track:" + room.trackId); } catch (e) {} }
+  try { await ensureCtrl(hasTrack() ? room.trackId : ""); } catch (e) { joined = false; lastWriteErr = e.message || "Spotify Embed gagal dimuat."; paint(); return; }
+  if (syncMode() && hasTrack()) await syncPlayer(true);
+  else if (hasTrack()) await showTrack(room.trackId);
   paint();
 }
 
@@ -240,6 +283,8 @@ function paint() {
 
   root.querySelector("[data-mr=notice]").innerHTML =
     `<b>Cara dengarnya</b><span>Lagu diputar lewat Spotify Embed di perangkatmu sendiri. Kalau kamu login <b>Spotify Premium</b> di browser ini, lagunya penuh. Kalau tidak, Spotify hanya memberi <b>pratinjau 30 detik</b> — itu aturan Spotify, bukan batasan aplikasi ini.</span>` +
+    (joined ? `<span>Kalau pemutar di bawah diam, ketuk tombol putar di dalam kotak Spotify itu sekali. Peramban melarang suara dimulai tanpa sentuhan langsung pada pemutarnya.</span>` : "") +
+    (seekOff ? `<span>Perangkat ini tidak mengizinkan penyamaan posisi, jadi room hanya berbagi lagu yang sedang diputar — bukan detik yang sama persis.</span>` : "") +
     (lastWriteErr ? `<span class="mr-err">${esc(lastWriteErr)}</span>` : "");
 
   const ql = root.querySelector("[data-mr=queue]");
@@ -329,7 +374,8 @@ function wire() {
 }
 async function localPlay(trackId) {
   joined = true; paint();
-  try { const c = await ensureCtrl(); c.loadUri("spotify:track:" + trackId); } catch (e) { lastWriteErr = e.message || "Pemutar gagal dimuat."; paint(); }
+  try { if (!(await showTrack(trackId))) lastWriteErr = "Pemutar Spotify tidak bisa memuat lagu di perangkat ini."; } catch (e) { lastWriteErr = e.message || "Pemutar gagal dimuat."; }
+  paint();
 }
 
 export function open() {
@@ -372,7 +418,7 @@ export function close() {
   if (offQueue) { offQueue(); offQueue = null; }
   if (renewT) { clearInterval(renewT); renewT = null; }
   if (tickT) { clearInterval(tickT); tickT = null; }
-  try { ctrl && ctrl.pause && ctrl.pause(); } catch (e) {}
+  try { goPause(ctrl); } catch (e) {}
   joined = false; lastKey = "";
   return true;
 }
