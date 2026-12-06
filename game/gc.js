@@ -58,6 +58,25 @@ ${coin(6, 18, 34)}${coin(204, 14, 30)}${coin(10, 104, 30)}${coin(196, 108, 34)}$
 <circle cx="150" cy="84" r="17" fill="#ee3b55" stroke="#7a1022" stroke-width="3"/><circle cx="138" cy="70" r="6.5" fill="#ee3b55" stroke="#7a1022" stroke-width="2.5"/><circle cx="162" cy="70" r="6.5" fill="#ee3b55" stroke="#7a1022" stroke-width="2.5"/><ellipse cx="144" cy="91" rx="8" ry="6" fill="#ffb3bd"/><circle cx="145" cy="79" r="2.6" fill="#fff"/><circle cx="145" cy="79" r="1.2" fill="#111"/>
 <polyline points="22,56 58,34 82,46 120,14" fill="none" stroke="#ffd34d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M112 12 H128 V28" fill="none" stroke="#ffd34d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 ${coin(194, 14, 26)}${coin(206, 44, 20)}</symbol>
+<symbol id="gcs-a-pat" viewBox="0 0 240 150"><defs><linearGradient id="gcpa1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3473"/><stop offset=".5" stop-color="#2a1a6b"/><stop offset="1" stop-color="#0c1230"/></linearGradient><linearGradient id="gcpa2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdf86"/><stop offset="1" stop-color="#d4860c"/></linearGradient><radialGradient id="gcpa3" cx=".3" cy=".22" r=".8"><stop offset="0" stop-color="#8fb4ff" stop-opacity=".45"/><stop offset="1" stop-color="#8fb4ff" stop-opacity="0"/></radialGradient></defs>
+<rect width="240" height="150" fill="url(#gcpa1)"/><rect width="240" height="150" fill="url(#gcpa3)"/>
+<path d="M0 36H240M0 76H240M0 116H240M60 0V150M120 0V150M180 0V150" stroke="#9fc0ff" stroke-width=".7" opacity=".12"/>
+<path d="M41 112 Q82 104 123 112" stroke="url(#gcpa2)" stroke-width="2.4" fill="none" stroke-dasharray="5 4" opacity=".9"/>
+<g><rect x="18" y="24" width="46" height="62" rx="7" fill="#101a3d" stroke="url(#gcpa2)" stroke-width="2.2"/><line x1="41" y1="34" x2="41" y2="76" stroke="#2ae08a" stroke-width="2.4" stroke-linecap="round"/><rect x="35" y="38" width="12" height="15" rx="2" fill="#2ae08a"/></g>
+<g><rect x="72" y="24" width="46" height="62" rx="7" fill="#17224b" stroke="#4a63a8" stroke-width="2"/><path d="M95 40 L105 55 L95 70 L85 55 Z" fill="none" stroke="url(#gcpa2)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="95" cy="55" r="2.6" fill="url(#gcpa2)"/></g>
+<g><rect x="126" y="24" width="46" height="62" rx="7" fill="#101a3d" stroke="url(#gcpa2)" stroke-width="2.6"/><line x1="149" y1="34" x2="149" y2="76" stroke="#2ae08a" stroke-width="2.4" stroke-linecap="round"/><rect x="143" y="38" width="12" height="15" rx="2" fill="#2ae08a"/><circle cx="168" cy="30" r="8.5" fill="url(#gcpa2)"/><path d="m164 30 3 3.4 5.4-6" stroke="#15203f" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><rect x="180" y="24" width="46" height="62" rx="7" fill="#17224b" stroke="#4a63a8" stroke-width="2"/><path d="M203 40 L213 55 L203 70 L193 55 Z" fill="none" stroke="url(#gcpa2)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="203" cy="55" r="2.6" fill="url(#gcpa2)"/></g>
+<rect x="18" y="124" width="76" height="7" rx="3.5" fill="url(#gcpa2)" opacity=".85"/><rect x="100" y="124" width="46" height="7" rx="3.5" fill="#9fc0ff" opacity=".35"/></symbol>
+<symbol id="gcs-a-rsk" viewBox="0 0 240 150"><defs><linearGradient id="gcrk1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b1430"/><stop offset=".5" stop-color="#3a1020"/><stop offset="1" stop-color="#0d1226"/></linearGradient><linearGradient id="gcrk2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdf86"/><stop offset="1" stop-color="#d4860c"/></linearGradient><linearGradient id="gcrk3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0314a" stop-opacity=".45"/><stop offset="1" stop-color="#e0314a" stop-opacity="0"/></linearGradient></defs>
+<rect width="240" height="150" fill="url(#gcrk1)"/>
+<path d="M0 38H240M0 74H240M0 110H240M48 0V150M96 0V150M144 0V150M192 0V150" stroke="#ffb4c4" stroke-width=".7" opacity=".1"/>
+<path d="M8 86 L34 70 L52 78 L74 54 L96 62 L116 104 L134 120 V150 H8 Z" fill="url(#gcrk3)"/>
+<polyline points="8,86 34,70 52,78 74,54 96,62 116,104 134,120" fill="none" stroke="#ff5a74" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="134,120 158,104 182,96 206,80 230,66" fill="none" stroke="#2ae08a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<line x1="8" y1="126" x2="232" y2="126" stroke="#ff5a74" stroke-width="2" stroke-dasharray="6 5" opacity=".85"/>
+<g><path d="M134 72 L160 82 V104 Q160 124 134 134 Q108 124 108 104 V82 Z" fill="#15203f" stroke="url(#gcrk2)" stroke-width="3" stroke-linejoin="round"/><path d="m124 102 7 8 14-17" stroke="url(#gcrk2)" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+<rect x="8" y="14" width="96" height="8" rx="4" fill="url(#gcrk2)" opacity=".9"/><rect x="8" y="14" width="34" height="8" rx="4" fill="#ff5a74" opacity=".8"/>
+<circle cx="230" cy="66" r="4.5" fill="#2ae08a"/></symbol>
 <symbol id="gcs-m1" viewBox="0 0 64 72"><path d="M32 2 L60 18 V54 L32 70 L4 54 V18 Z" fill="url(#gcg-hex)" stroke="#7a3d00" stroke-width="2" stroke-linejoin="round"/><path d="M32 9 L54 22 V50 L32 63 L10 50 V22 Z" fill="url(#gcg-hin)"/><circle cx="32" cy="36" r="15" fill="#2b6bff" stroke="#9ec2ff" stroke-width="2"/><path d="M32 25 L35.4 32.2 L43 33.2 L37.4 38.4 L38.9 46 L32 42.2 L25.1 46 L26.6 38.4 L21 33.2 L28.6 32.2 Z" fill="#ffd34d" stroke="#b86a00" stroke-width="1"/></symbol>
 <symbol id="gcs-m2" viewBox="0 0 64 72"><path d="M32 2 L60 18 V54 L32 70 L4 54 V18 Z" fill="url(#gcg-hex)" stroke="#7a3d00" stroke-width="2" stroke-linejoin="round"/><path d="M32 9 L54 22 V50 L32 63 L10 50 V22 Z" fill="url(#gcg-hin)"/><path d="M32 28 Q24 24 16 27 V46 Q24 43 32 47 Q40 43 48 46 V27 Q40 24 32 28 Z" fill="#fff4d6" stroke="#ffb02a" stroke-width="2" stroke-linejoin="round"/><path d="M32 28 V47" stroke="#ffb02a" stroke-width="2"/><path d="M20 32 H29 M20 37 H29 M35 32 H44 M35 37 H44" stroke="#3a56e0" stroke-width="2" stroke-linecap="round"/></symbol>
 <symbol id="gcs-m3" viewBox="0 0 64 72"><path d="M32 2 L60 18 V54 L32 70 L4 54 V18 Z" fill="url(#gcg-hex)" stroke="#7a3d00" stroke-width="2" stroke-linejoin="round"/><path d="M32 9 L54 22 V50 L32 63 L10 50 V22 Z" fill="url(#gcg-hin)"/><path d="M36 20 L20 40 H31 L27 54 L45 32 H33 Z" fill="#ffd34d" stroke="#b86a00" stroke-width="1.6" stroke-linejoin="round"/></symbol>
@@ -94,7 +113,9 @@ const AV = i => { const [a, b, sk, hr, gl] = AVS[i % AVS.length]; return `<svg v
 
 /* ---------- data ---------- */
 const GAMES = [
-  { k: "gold", n: "Gold Hunter", d: "Collect coins, dodge obstacles.", badge: "New" },
+  { k: "pat", n: "Pattern Match", d: "Cocokkan pola candlestick.", badge: "Baru" },
+  { k: "rsk", n: "Risk Guard", d: "Lindungi modal lewat 8 ronde.", badge: "Baru" },
+  { k: "gold", n: "Gold Hunter", d: "Collect coins, dodge obstacles." },
   { k: "quiz", n: "Trading Quiz", d: "Test your market knowledge." },
   { k: "rush", n: "Reaction Rush", d: "Test your speed and accuracy." },
   { k: "mkt", n: "Market Challenge", d: "Practice with virtual prices." }];
@@ -153,7 +174,7 @@ function recsHTML(p) {
   return `<section class="gc-recs" aria-label="Rekor resmi"><div class="gc-rh"><b>Rekor Resmi</b><small>Hari ini: ${fmtNum(t.xp || 0)} / ${fmtNum(t.cap || 0)} XP permainan${t.bonus ? ` · bonus misi +${fmtNum(t.bonus)}` : ""}</small></div><div class="gc-rcs">${cells}</div></section>`;
 }
 function cardsHTML() {
-  const art = { gold: "gcs-a-gold", quiz: "gcs-a-quiz", rush: "gcs-a-rush", mkt: "gcs-a-mkt" };
+  const art = { gold: "gcs-a-gold", quiz: "gcs-a-quiz", rush: "gcs-a-rush", mkt: "gcs-a-mkt", pat: "gcs-a-pat", rsk: "gcs-a-rsk" };
   return GAMES.map(g => `<article class="gc-card" data-g="${g.k}"><div class="gc-art">${use(art[g.k], "0 0 240 150", "", "xMidYMid slice")}</div>${g.badge ? `<span class="gc-new">${g.badge}</span>` : ""}<div class="gc-cb"><h3>${g.n}</h3><p>${g.d}</p><button class="gc-play" type="button" data-play="${g.k}" aria-label="Main Sekarang: ${g.n}">Main Sekarang ${ic("arrow")}</button></div></article>`).join("");
 }
 /* tombol klaim: dinonaktifkan selama permintaan berjalan (anti klik ganda); server tetap idempoten bila tetap terkirim dua kali */
@@ -305,7 +326,7 @@ function setTab(grp, k, focus) {
 }
 
 /* ---------- Tahap 3: peluncur mini-game ---------- */
-const GFILE = { gold: "gold-hunter", quiz: "trading-quiz", rush: "reaction-rush", mkt: "market-challenge" };
+const GFILE = { gold: "gold-hunter", quiz: "trading-quiz", rush: "reaction-rush", mkt: "market-challenge", pat: "pattern-match", rsk: "risk-guard" };
 const BGSEL = [".gc-side", ".gc-scrim", ".gc-main", "#gc-modal", "#gc-toast"];
 let game = null, launching = false, launchGen = 0, playBtn = null;
 function setInert(on) { BGSEL.forEach(q => { const e = $(q, root); if (!e) return; if (on) { e.setAttribute("inert", ""); e.setAttribute("aria-hidden", "true"); } else { e.removeAttribute("inert"); e.removeAttribute("aria-hidden"); } }); }

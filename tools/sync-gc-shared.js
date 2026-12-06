@@ -6,7 +6,7 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, ".."), SRC = path.join(ROOT, "game", "games"), OUT = path.join(ROOT, "netlify", "lib", "gc-shared");
-const FILES = ["util.js", "gold-logic.js", "rush-logic.js", "quiz-logic.js", "market-logic.js", "market-data.js"];
+const FILES = ["util.js", "gold-logic.js", "rush-logic.js", "quiz-logic.js", "market-logic.js", "market-data.js", "pattern-logic.js", "risk-logic.js"];
 
 function transform(name, src) {
   const names = [], lines = src.replace(/\r\n/g, "\n").split("\n"), out = [];

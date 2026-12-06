@@ -1253,6 +1253,20 @@
   .sig-data-chip.live{color:var(--green); border-color:rgba(31,216,163,.35); background:rgba(31,216,163,.10);}
   .sig-data-chip.delayed{color:var(--gold); border-color:rgba(227,181,88,.35); background:rgba(227,181,88,.10);}
   .sig-data-chip.offline{color:var(--red); border-color:rgba(255,92,108,.35); background:rgba(255,92,108,.10);}
+  /* v49: pil status penyegaran data di header — satu tempat untuk melihat apakah feed hidup,
+     sedang menyegarkan, dijeda karena tab di latar, atau sedang menunggu backoff. */
+  .feed-pill{display:inline-flex; align-items:center; gap:6px; font-size:10px; font-weight:700;
+    letter-spacing:.03em; padding:3px 9px; border-radius:999px; white-space:nowrap;
+    border:1px solid var(--line); background:var(--panel-2); color:var(--muted);}
+  .feed-pill .fp-dot{width:6px; height:6px; border-radius:50%; background:currentColor; flex:none;}
+  .feed-pill.is-live{color:var(--green); border-color:rgba(31,216,163,.32); background:rgba(31,216,163,.08);}
+  .feed-pill.is-busy{color:var(--gold); border-color:rgba(227,181,88,.32); background:rgba(227,181,88,.08);}
+  .feed-pill.is-busy .fp-dot{animation:fp-pulse 1s ease-in-out infinite;}
+  .feed-pill.is-wait{color:var(--red); border-color:rgba(255,92,108,.32); background:rgba(255,92,108,.08);}
+  .feed-pill.is-idle{opacity:.75;}
+  @keyframes fp-pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  @media (prefers-reduced-motion:reduce){.feed-pill.is-busy .fp-dot{animation:none}}
+  @media (max-width:900px){.feed-pill{display:none;}}
   @keyframes msfxSigSpark{
     0%   {box-shadow:0 0 0 0 rgba(227,181,88,.00); background:rgba(227,181,88,.00);}
     18%  {box-shadow:0 0 18px 2px rgba(227,181,88,.45); background:rgba(227,181,88,.10);}
@@ -1771,6 +1785,7 @@
       <button class="hamburger-btn" id="hamburgerBtn" aria-label="Buka menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
       <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Search asset, ticker, news…</div>
       <div class="status-pill"><span class="dot"></span>Markets Open</div>
+      <div class="feed-pill is-idle" id="feedPill" role="status" aria-live="polite" title="Status penyegaran data pasar"><span class="fp-dot" aria-hidden="true"></span><span id="feedPillTxt">Feed —</span></div>
       <div class="clocks">
         <span>NY <b id="clkNY">–</b></span>
         <span>LDN <b id="clkLDN">–</b></span>
@@ -4429,7 +4444,104 @@
   // Crypto quote lewat Netlify Function (API key di server, bukan di sini).
   // Function sudah menolak harga 0/0 sebagai "tidak tersedia" dan tidak
   // pernah mengembalikan angka tebakan — jadi di sini cukup teruskan error.
-  async function fetchQuote(symbol){
+  /* ===== v49: lapisan penyegaran data =======================================
+     Tiga kelemahan nyata yang diperbaiki TANPA menambah provider, endpoint, kunci, atau Rules:
+       (1) polling tetap menembak walau tab di latar -> membakar kuota provider (Twelve Data gratis 800/hari)
+           dan invokasi Netlify Function tanpa ada yang melihat hasilnya;
+       (2) tidak ada backoff: saat provider membalas 429/5xx, interval tetap memukul tiap 20-30 detik
+           sehingga kuota habis justru pada saat feed sedang bermasalah;
+       (3) tidak ada dedupe/cache: dua modul yang meminta simbol sama menghasilkan dua panggilan jaringan.
+     Semuanya murni sisi klien. Nilai yang gagal TIDAK pernah diganti angka tebakan — pemanggil tetap
+     menerima error atau nilai cache terakhir, dan lapisan status LIVE/DELAYED/STALE/OFFLINE yang sudah ada
+     tetap yang menentukan apa yang ditampilkan. */
+  const MSFX_FEED = (function(){
+    const cache = new Map(), inflight = new Map(), fail = new Map();
+    const BASE = 2000, MAX = 300000;
+    let lastOk = 0, busy = 0;
+    const listeners = new Set();
+    const emit = () => { listeners.forEach(f => { try{ f(); }catch(e){} }); };
+    function retryAt(){
+      let m = 0, now = Date.now();
+      fail.forEach(f => { if(f.until > now && f.until > m) m = f.until; });
+      return m;
+    }
+    function status(){ return { lastOk: lastOk, busy: busy, hidden: !!document.hidden, retryAt: retryAt() }; }
+    function left(key){ const f = fail.get(key); return f && f.until > Date.now() ? f.until - Date.now() : 0; }
+    function noteFail(key, waitMs){
+      const f = fail.get(key) || { n: 0, until: 0 };
+      f.n = Math.min(f.n + 1, 8);
+      f.until = Date.now() + (waitMs > 0 ? waitMs : Math.min(MAX, BASE * Math.pow(2, f.n - 1)));
+      fail.set(key, f); emit();
+    }
+    /* dedupe + cache TTL + backoff. fn() harus mengembalikan Promise.
+       Saat sedang backoff: kembalikan nilai cache terakhir bila ada, kalau tidak -> error 'backoff'. */
+    function get(key, ttl, fn){
+      const c = cache.get(key), now = Date.now();
+      if(c && now - c.at < ttl) return Promise.resolve(c.val);
+      const inf = inflight.get(key); if(inf) return inf;
+      const wait = left(key);
+      if(wait > 0){
+        if(c) return Promise.resolve(c.val);
+        const e = new Error('Feed sedang menunggu percobaan ulang.'); e.code = 'backoff'; e.retryIn = wait;
+        return Promise.reject(e);
+      }
+      busy++; emit();
+      const p = Promise.resolve().then(fn).then(v => {
+        cache.set(key, { at: Date.now(), val: v }); fail.delete(key); lastOk = Date.now(); emit(); return v;
+      }, e => {
+        noteFail(key, (e && e.retryAfterMs > 0) ? e.retryAfterMs : 0); throw e;
+      });
+      const done = () => { inflight.delete(key); busy = Math.max(0, busy - 1); emit(); };
+      p.then(done, done);
+      inflight.set(key, p); return p;
+    }
+    /* interval yang sadar visibilitas: diam saat tab di latar (tanpa panggilan jaringan),
+       menyegarkan SEGERA begitu tab kembali terlihat, dan tidak pernah menumpuk pemanggilan. */
+    function every(name, ms, fn){
+      let t = null, running = false, lastRun = 0;
+      async function run(){
+        if(running || document.hidden) return;
+        running = true; lastRun = Date.now();
+        try{ await fn(); }catch(e){ /* pemanggil menangani galatnya; backoff diurus get() */ }
+        finally{ running = false; emit(); }
+      }
+      document.addEventListener('visibilitychange', () => {
+        emit();
+        if(!document.hidden && Date.now() - lastRun >= ms) run();
+      });
+      t = setInterval(run, ms);
+      return { run: run, stop(){ if(t) clearInterval(t); t = null; } };
+    }
+    function onChange(fn){ listeners.add(fn); return () => listeners.delete(fn); }
+    return { get: get, every: every, status: status, onChange: onChange };
+  })();
+
+  /* pil header: satu baris yang menjelaskan keadaan feed apa adanya, tanpa mengarang angka. */
+  (function(){
+    let tmr = null;
+    function paint(){
+      const el = document.getElementById('feedPill'), tx = document.getElementById('feedPillTxt');
+      if(!el || !tx) return;
+      const s = MSFX_FEED.status(), now = Date.now();
+      let cls = 'is-idle', msg = 'Feed —';
+      if(s.busy > 0){ cls = 'is-busy'; msg = 'Menyegarkan…'; }
+      else if(s.retryAt > now){ cls = 'is-wait'; msg = 'Coba lagi ' + Math.ceil((s.retryAt - now) / 1000) + ' dtk'; }
+      else if(s.hidden){ cls = 'is-idle'; msg = 'Dijeda (tab di latar)'; }
+      else if(s.lastOk){
+        const d = Math.round((now - s.lastOk) / 1000);
+        cls = d <= 90 ? 'is-live' : 'is-idle';
+        msg = d < 5 ? 'Baru diperbarui' : d < 60 ? ('Diperbarui ' + d + ' dtk lalu') : ('Diperbarui ' + Math.round(d / 60) + ' mnt lalu');
+      }
+      el.className = 'feed-pill ' + cls; tx.textContent = msg;
+    }
+    MSFX_FEED.onChange(paint);
+    function arm(){ if(tmr) clearInterval(tmr); tmr = setInterval(() => { if(!document.hidden) paint(); }, 1000); }
+    document.addEventListener('visibilitychange', () => { paint(); });
+    if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { paint(); arm(); });
+    else { paint(); arm(); }
+  })();
+
+  async function fetchQuoteRaw(symbol){
     const res = await authedFetch(`${MSFX_FN}cryptoquote?symbol=${encodeURIComponent(symbol)}`);
     let data = null;
     try{ data = await res.json(); }catch(e){ throw new Error('cryptoquote: respons tidak valid (function belum di-deploy?)'); }
@@ -4441,6 +4553,9 @@
     // Jangan dipaksa 0 — biarkan null supaya UI bisa menampilkan "–".
     return { price: data.price, chg: (typeof data.changePercent === 'number' ? data.changePercent : null), dataStatus: data.dataStatus || null };
   }
+  /* v49: dibungkus cache 12 detik + dedupe + backoff. TTL di bawah interval poll (20-30 dtk) supaya
+     angka tetap segar, tetapi dua modul yang meminta simbol sama dalam satu putaran hanya sekali ke jaringan. */
+  function fetchQuote(symbol){ return MSFX_FEED.get('cryptoquote:' + symbol, 12000, () => fetchQuoteRaw(symbol)); }
 
   async function updateLiveMarkets(){
     // Endpoint data butuh sesi login — jangan buang request saat di layar auth.
@@ -4481,14 +4596,21 @@
   // ---------- Gold spot: gold-api.com (free, keyless, CORS-enabled, no rate
   // limit) — refreshed fast so the dashboard XAU/USD tracks the real market
   // closely instead of waiting in the slow Alpha Vantage rotation. ----------
-  async function fetchGoldSpot(){
+  async function fetchGoldSpotRaw(){
     const res = await fetch('https://api.gold-api.com/price/XAU');
-    if(!res.ok) throw new Error('HTTP '+res.status);
+    if(!res.ok){
+      const e = new Error('HTTP '+res.status);
+      const ra = Number(res.headers.get('Retry-After'));   // v49: hormati Retry-After provider, jangan tembak lagi lebih cepat dari itu
+      if(ra > 0) e.retryAfterMs = ra * 1000;
+      throw e;
+    }
     const data = await res.json();
     const price = Number(data.price ?? data.rate ?? data.value ?? data.ask);
     if(!price || isNaN(price)) throw new Error('gold-api.com: no numeric price in response');
     return price;
   }
+  /* v49: cache 12 detik + dedupe + backoff, sama seperti cryptoquote. */
+  function fetchGoldSpot(){ return MSFX_FEED.get('goldspot:XAU', 12000, fetchGoldSpotRaw); }
 
   // Baseline perubahan harian XAU. Sebelumnya %chg dihitung terhadap harga
   // fallback statis yang di-hardcode (tidak pernah berubah), jadi angkanya
@@ -4951,10 +5073,10 @@
   setInterval(refreshLiveNews, 3 * 60 * 1000); // refresh live headlines every 3 minutes
 
   updateLiveMarkets();
-  setInterval(updateLiveMarkets, 30000); // crypto refresh every 30s (Finnhub free tier: 60 calls/min)
+  MSFX_FEED.every('markets', 30000, updateLiveMarkets)   /* v49: diam saat tab di latar, segarkan segera saat kembali */; // crypto refresh every 30s (Finnhub free tier: 60 calls/min)
 
   updateGoldLive();
-  setInterval(updateGoldLive, 20000); // gold-api.com: free & unlimited, so gold tracks the real market closely
+  MSFX_FEED.every('gold', 20000, updateGoldLive)   /* v49: idem */; // gold-api.com: free & unlimited, so gold tracks the real market closely
 
   /* Data makro resmi (FRED/ECB) + jadwal & target rate Fed.
      Interval 5 menit; function-nya sendiri cache 15–30 menit di server,

@@ -292,8 +292,13 @@ ok(os.path.exists(_vj), 'version.json ada')
 _bid = _json.load(open(_vj, encoding='utf-8')).get('build', '') if os.path.exists(_vj) else ''
 ok(bool(_bid) and _bid != 'dev', 'version.json punya nomor build (%s)' % _bid)
 _vdata = _json.load(open(_vj, encoding='utf-8')) if os.path.exists(_vj) else {}
-ok(_vdata.get('version') == 'v48' and 'MSFX-v48' in str(_vdata.get('name', '')),
-   'pencap build TIDAK menimpa field lama version.json (dipakai deploy-check.html)')
+# v49: dulu asersi ini mengunci 'v48' secara tetap, jadi harus disunting tiap rilis dan gagal
+# di rilis berikutnya karena alasan yang tidak ada hubungannya dengan panggilan. Yang sebenarnya
+# perlu dijaga adalah MAKSUDNYA: stamp-build.py harus MENGGABUNG, bukan menimpa version.json
+# sampai field yang dipakai deploy-check.html ikut hilang.
+_vv, _vn = str(_vdata.get('version', '')), str(_vdata.get('name', ''))
+ok(_vv.startswith('v') and len(_vv) >= 3 and _vn.startswith('MSFX-') and _vv in _vn,
+   'pencap build TIDAK menimpa field lama version.json (dipakai deploy-check.html): version=%s name=%s' % (_vv, _vn))
 _m = re.search(r'const BUILD = "([^"]*)";', IX)
 ok(_m is not None, 'index.html punya konstanta BUILD')
 ok(_m and _m.group(1) == _bid,

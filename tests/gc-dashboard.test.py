@@ -87,6 +87,14 @@ def reqs_ok(d, tag):
 def forbidden(t): return [w for w in ('demo', 'contoh', 'dummy', 'satriapro', 'bayu', 'lorem') if w in t]
 
 # ======================================================================================================================
+# v49: jumlah misi/achievement dibaca langsung dari katalog gc-quests.js supaya tes tidak pecah tiap katalog tumbuh.
+_CAT = json.loads(subprocess.run(['node', '-e',
+    'const q=require("./netlify/lib/gc-quests.js");const r=require("./netlify/lib/gc-rules.js");'
+    'process.stdout.write(JSON.stringify({m:q.MISSIONS.length,a:q.ACHIEVEMENTS.length,g:r.GAMES.length}))'],
+    capture_output=True, text=True, check=True).stdout)
+NMIS, NACH, NGAME = _CAT['m'], _CAT['a'], _CAT['g']
+
+
 def t_fresh(b):
     plan = {a: [{'mode': 'ok', 'delay': 900}] for a in ('progress', 'results', 'board')}
     d = D(b, 'dash-fresh', name='Fresh Member', plan=plan, w=1254, h=2100, settle=False); pg = d.pg; t = d.txt()
@@ -95,8 +103,8 @@ def t_fresh(b):
     d.settle(); t = d.txt(); s = d.st()
     ok(not forbidden(t) and d.n('#gcp .gc-demo') == 0 and 'demo' not in t, 'fresh: tidak ada label DEMO / data contoh di seluruh dasbor ' + str(forbidden(t)))
     ok('lv. 1' in t and '0 / 500 xp' in t and d.xp() == 0 and 'level player' in t, 'fresh: member baru: Lv. 1, 0 / 500 XP, XP 0 (dari server)')
-    ok(d.n('#gc-msn .gc-m') == 4 and d.n('#gc-msn .gc-claim') == 0 and d.n('#gc-msn [data-play]') == 4 and all(f'0/{x}' in t for x in ('1', '3')), 'fresh: 4 misi harian, semua 0/target dengan tombol "Mulai", tanpa tombol Klaim')
-    ok(d.n('#gc-ach .gc-a') == 6 and d.n('#gc-ach .gc-claim') == 0 and '0/6' in t, 'fresh: 6 achievement terkunci, 0/6, tanpa Klaim')
+    ok(d.n('#gc-msn .gc-m') == NMIS and d.n('#gc-msn .gc-claim') == 0 and d.n('#gc-msn [data-play]') == NMIS and all(f'0/{x}' in t for x in ('1', '3')), f'fresh: {NMIS} misi harian, semua 0/target dengan tombol "Mulai", tanpa tombol Klaim')
+    ok(d.n('#gc-ach .gc-a') == NACH and d.n('#gc-ach .gc-claim') == 0 and f'0/{NACH}' in t, f'fresh: {NACH} achievement terkunci, 0/{NACH}, tanpa Klaim')
     ok('belum ada peringkat' in d.txt('#gc-lbb') and d.n('#gcp .gc-r') == 0, 'fresh: leaderboard kosong -> "Belum ada peringkat" (bukan nama karangan)')
     ok('belum ada riwayat resmi' in d.txt('#gc-hst'), 'fresh: riwayat kosong -> "Belum ada riwayat resmi"')
     ok('belum main' in d.txt('.gc-recs') and 'hari ini: 0 / 300 xp' in d.txt('.gc-recs'), 'fresh: rekor "Belum main" ×4, kuota hari ini 0 / 300 XP')
@@ -275,7 +283,7 @@ def t_fail(b):
     ok(d.n('#gcp .is-err') == 4 and t.count('belum tersedia') >= 4 and d.xp() is None and 'mode resmi sedang tidak tersedia' in t, 'fail/off: backend 404 -> 4 panel "belum tersedia" + pesan jelas; XP "—"')
     ok(not forbidden(t) and d.n('#gcp .gc-r') == 0 and d.n('#gcp .gc-h') == 0 and d.n('#gcp .gc-claim') == 0 and d.n('#gcp .gc-m') == 0, 'fail/off: tidak ada data palsu (nama/angka/riwayat/misi/Klaim) saat backend mati'); d.shot('fail-off')
     ok(d.n('#gcp .gc-retry') >= 3, 'fail/off: tombol "Coba lagi" tersedia'); ctl(off=False); pg.click('#gc-msn .gc-retry'); d.settle()
-    ok(d.n('#gcp .is-err') == 0 and d.xp() == 0 and d.n('#gc-msn .gc-m') == 4, 'fail/off: backend kembali + "Coba lagi" -> semua panel pulih'); d.clean('fail/off'); d.close()
+    ok(d.n('#gcp .is-err') == 0 and d.xp() == 0 and d.n('#gc-msn .gc-m') == NMIS, 'fail/off: backend kembali + "Coba lagi" -> semua panel pulih'); d.clean('fail/off'); d.close()
     # b. progress 500 saja -> panel independen
     d = D(b, 'dash-f2', plan={'progress': ['500']}); pg = d.pg
     ok(d.n('#gc-msn .is-err') == 1 and d.n('#gc-ach .is-err') == 1 and d.n('#gc-lbb .is-err') == 0 and d.n('#gc-hst .is-err') == 0 and 'gagal dimuat' in d.txt('#gc-msn'), 'fail/progress-500: misi+achievement+profil "gagal dimuat"; leaderboard & riwayat tetap termuat (panel independen)')
@@ -380,7 +388,8 @@ def t_long(b):
     ok(okv and s['results'] == 1, f'long/gold: ronde nyata ({time.time()-t0:.0f} dtk) terverifikasi server, 1 hasil')
     ok(d.xp() == (pr.get('xp') or 0) == xp_in(t) and d.xp() > 0, f'long/gold: XP di dasbor ({d.xp()}) = XP server = XP di layar game (+{xp_in(t)})')
     ok(d.n('#gcc-d_gold') == 1 and d.n('#gcc-first_play') == 1 and 'gold hunter' in d.txt('#gc-hst') and 'kamu' in d.txt('#gc-lbb'), 'long/gold: misi Gold selesai (Klaim), First Play terbuka, riwayat + leaderboard terisi')
-    rec = [x.inner_text().lower() for x in pg.locator('.gc-rc').all()][0]; ok(str(s['resultDocs'][0]['score']) in rec.replace('.', ''), f'long/gold: rekor Gold di dasbor = skor server ({s["resultDocs"][0]["score"]})'); leave_game(d); d.clean('long/gold'); d.close()
+    _cells = [x.inner_text().lower() for x in pg.locator('.gc-rc').all()]
+    rec = next((c for c in _cells if 'gold' in c), _cells[0] if _cells else '')   # v49: dicari dari nama, bukan indeks 0 ok(str(s['resultDocs'][0]['score']) in rec.replace('.', ''), f'long/gold: rekor Gold di dasbor = skor server ({s["resultDocs"][0]["score"]})'); leave_game(d); d.clean('long/gold'); d.close()
     # --- Gold dimanipulasi: skor klaim dinaikkan -> tidak ada efek apa pun di dasbor ---
     d = D(b, 'dash-lg2', name='Gina', plan={'submit': [{'mode': 'ok', 'tamper': True}]}); pg = d.pg; open_game(d, 'gold'); pg.click('.gx-ov [data-a=start]'); pg.wait_for_selector('.gx-cd', timeout=9000)
     t0 = time.time(); i = 0

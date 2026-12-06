@@ -1119,6 +1119,31 @@ html[data-theme="light"] #chat #feed{background:radial-gradient(120% 55% at 12% 
 @keyframes sp-glint2{0%{transform:translateX(0) skewX(-20deg)}60%,100%{transform:translateX(520px) skewX(-20deg)}}
 @keyframes sp-shine{0%,55%{left:-50%}100%{left:130%}}
 </style><noscript><style>#splash{display:none}</style></noscript>
+<style id="v49-smooth-css">/* ===== v49: pemuatan halus pesan & media =====
+   MURNI TAMPILAN: tidak ada field Firestore baru dan tidak ada perubahan Rules.
+   Rasio gambar dibaca dari gambar itu sendiri (naturalWidth/Height) oleh picHydrate(), bukan dari dokumen pesan. */
+.picw{position:relative;display:block;overflow:hidden;background:var(--kg111111);border:1px solid var(--line);border-radius:6px;margin-top:6px;width:min(260px,100%);aspect-ratio:var(--pr,4/3);max-height:320px;cursor:zoom-in}
+.picw.is-tall{width:auto;height:min(320px,58vh);max-width:100%}
+.picw>.pic{width:100%;height:100%;margin:0;border:0;border-radius:inherit;object-fit:contain;opacity:0;transition:opacity .2s var(--msfx-ease-soft)}
+.picw.is-on{background:none;border-color:transparent}
+.picw.is-on>.pic{opacity:1}
+.picw::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(var(--gold-rgb),.07),transparent);animation:msfx-shimmer 1.5s var(--msfx-ease-soft) infinite;pointer-events:none}
+.picw.is-on::after{display:none}
+.picw.is-err{display:flex;align-items:center;justify-content:center;cursor:default}
+.picw.is-err::before{content:"Gambar gagal dimuat";font-size:11px;color:var(--mut)}
+/* bubble chat pribadi: aturan lama memakai pemilih saudara .pic~.tx, disalin untuk pembungkus */
+.b .picw{margin:0 0 4px;border-radius:10px}
+.b .picw~.tx{width:0;min-width:100%;margin-top:4px}
+/* voice note room: keadaan "sedang disiapkan" sampai audio benar-benar berbunyi */
+.vn{position:relative}
+.vn .vnl{display:none;position:absolute;left:12px;top:8px;width:34px;height:34px;border-radius:50%;border:2px solid rgba(var(--gold-rgb),.25);border-top-color:var(--gold);animation:v49-spin .7s linear infinite;pointer-events:none}
+.vn.is-busy .vnp{color:transparent}
+.vn.is-busy .vnl{display:block}
+.vn.is-busy .vnb{position:relative}
+.vn.is-busy .vnb::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(var(--gold-rgb),.3),transparent);animation:msfx-shimmer 1.1s linear infinite}
+@keyframes v49-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.picw::after,.vn.is-busy .vnb::after,.vn .vnl{animation:none}.picw>.pic{transition:none}}
+</style>
 <style id="mai-css">/* ===== MSFX AI — semua selector ber-namespace .mai-/#mai- (tidak menyentuh komponen global) ===== */
 #mai-root{--mai-gold:#e4b94f;--mai-gold-hi:#f6d98a;--mai-gold-lo:#b8862b;--mai-bg:#08080a;--mai-sf:#101012;--mai-ln:rgba(255,255,255,.1);--mai-gl:rgba(228,185,79,.32);--mai-tx:#f2f2f4;--mai-tx2:#a3a3aa;--mai-tx3:#6f6f76;--mai-up:#3ddc84;--mai-dn:#ff5a5f;--mai-r:18px;--mai-fs:14px;
   font:400 var(--mai-fs)/1.5 -apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--mai-tx);-webkit-font-smoothing:antialiased}
@@ -1772,7 +1797,7 @@ html.stkp-on,html.stkp-on body{overflow:hidden}
     <div class="segr"><div class="seg"><button type="button" data-seg="dm">Pribadi</button><button type="button" data-seg="room" class="on">Room</button></div></div>
     <div class="brand"><i class="lg"></i><b>MSFX</b><small>PRIVATE COMMUNITY</small></div>
     <div class="welcome" id="wel"></div>
-    <section class="hub" id="hub" aria-label="MSFX Market Hub"></section><div class="cstat" id="cstat"></div><button class="evcard" id="evcard" type="button" aria-label="Buka event MSFX Treasure Circle Official"><i aria-hidden="true">💎</i><span><b>MSFX Treasure Circle Official</b><small>Exclusive Community Event · 15 Okt – 30 Nov 2026</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="cmpcard" type="button" aria-label="Buka MSFX Competition"><i aria-hidden="true">🏆</i><span><b>MSFX COMPETITION</b><small>Weekly Competition · MSFX Points · MSFX Store</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="gccard" type="button" aria-label="Buka MSFX Game Center"><i aria-hidden="true">🎮</i><span><b>MSFX GAME CENTER</b><small>Play · Compete · Level Up</small></span><em aria-hidden="true">›</em></button><nav id="tabs" aria-label="Rooms"></nav>
+    <section class="hub" id="hub" aria-label="MSFX Market Hub"></section><div class="cstat" id="cstat"></div><button class="evcard" id="evcard" type="button" aria-label="Buka event MSFX Treasure Circle Official"><i aria-hidden="true">💎</i><span><b>MSFX Treasure Circle Official</b><small>Exclusive Community Event · 15 Okt – 30 Nov 2026</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="cmpcard" type="button" aria-label="Buka MSFX Competition"><i aria-hidden="true">🏆</i><span><b>MSFX COMPETITION</b><small>Weekly Competition · MSFX Points · MSFX Store</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="gccard" type="button" aria-label="Buka MSFX Game Center"><i aria-hidden="true">🎮</i><span><b>MSFX GAME CENTER</b><small>Play · Compete · Level Up</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="mrcard" type="button" hidden aria-label="Buka MSFX Music Room"><i aria-hidden="true">🎵</i><span><b>MSFX MUSIC ROOM</b><small>Dengar bareng · Spotify · Antrean bersama</small></span><em aria-hidden="true">›</em></button><nav id="tabs" aria-label="Rooms"></nav>
     <div class="sec">MEMBERS</div><div id="olist"><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:55%"></span></div><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:40%"></span></div><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:62%"></span></div><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:48%"></span></div></div>
     <div id="cpill" hidden><span id="cpt"></span><button class="lnk" id="cpl" type="button">Keluar call</button></div>
     <div class="me"><div class="av sm" id="meav"></div><b id="mename"></b><button class="lnk" id="editp" type="button" aria-label="Edit profil">✎</button><button class="lnk" id="out">Keluar</button></div>
@@ -1877,6 +1902,7 @@ html.stkp-on,html.stkp-on body{overflow:hidden}
 </div>
 </div>
 <script src="game/gc-loader.js" defer></script>
+<script src="music/mr-loader.js" defer></script>
 <script src="store/st-loader.js" defer></script>
 <script src="stickers/msfx-stickers.js" defer></script>
 <script src="stickers/msfx-sticker-ui.js" defer></script>
@@ -1922,7 +1948,7 @@ const $ = s => document.querySelector(s);
    obat — ia cuma memaksa navigasi ke URL baru).
    BUILD di bawah dicap saat ZIP dibuat, dan version.json dicap dengan nilai
    yang sama. Kalau keduanya berbeda, halaman ini sudah basi. */
-const BUILD = "20261030-130403";
+const BUILD = "20261206-170213";
 (function verCheck() {
   let shown = false, t = 0;
   function bar() {
@@ -2359,7 +2385,7 @@ $("#dretry").onclick = () => auth.currentUser && boot(auth.currentUser);
 onAuthStateChanged(auth, u => {
   THEME.use(u ? u.uid : null);          // v29: tema milik akun yang login (atau terakhir di perangkat untuk layar login)
   if (u && ui === "APP" && appUid === u.uid) return;          // sudah di APP: jangan boot ulang / kembali ke loading
-  gen++; stop(); appUid = null; EVT.reset(); CMP.reset(); try { window.MSFX_GC && window.MSFX_GC.reset(); } catch {} try { window.MSFX_ST && window.MSFX_ST.reset(); } catch {}
+  gen++; stop(); appUid = null; EVT.reset(); CMP.reset(); try { window.MSFX_GC && window.MSFX_GC.reset(); } catch {} try { window.MSFX_MR && window.MSFX_MR.reset(); } catch {} try { window.MSFX_ST && window.MSFX_ST.reset(); } catch {}
   /* `?daftar=1` membuka langsung form DAFTAR, bukan form MASUK. Dipakai oleh
      tautan undangan publik (bio TikTok dsb), yang bentuk lengkapnya:
          /?daftar=1&room=umum
@@ -2391,6 +2417,7 @@ async function boot(u) {
   try { const pr = await ensureProfile(u); myRole = normRole(pr && pr.role); } catch {}
   if (g !== gen) return;
   try { AIP.init(); } catch {}   // v34: room AI News Predictor hanya ditambahkan bila server menyatakan akun berhak
+  try { paintMusicCard(); } catch {}   // v49: kartu Music Room mengikuti gerbang peluncuran
   const nm0 = u.displayName || "Member";
   paintWelcome(nm0);
   $("#mename").textContent = nm0; renderMe(u);
@@ -2561,6 +2588,7 @@ function navPop(fromPop) {   // tutup lapisan teratas: lightbox -> modal -> thre
   if (!$("#lb").hidden) { closeLb(); return again(); }
   if (!$("#pm").hidden) { closePm(); return again(); }
   if (window.MSFX_GC && window.MSFX_GC.isOpen()) { window.MSFX_GC.close(); return again(); }
+  if (window.MSFX_MR && window.MSFX_MR.isOpen()) { window.MSFX_MR.close(); return again(); }
   if (window.MSFX_ST && window.MSFX_ST.deep() && $("#v-app").dataset.tab === "store") { window.MSFX_ST.back(); return window.MSFX_ST.deep() ? again() : undefined; }
   if (EVT.isOpen()) { EVT.close(); return again(); }
   if (!$("#thread").hidden && isMob()) { closeThread(true); return again(); }
@@ -2728,6 +2756,86 @@ window.addEventListener("popstate", () => { if (isMob() && ui === "APP") navPop(
 $("#evcard").onclick = () => EVT.open(); $("#evback").onclick = () => navBack();
 window.MSFX_GCX = { role: () => myRole, back: navBack, push: chatPush, token: f => auth.currentUser ? auth.currentUser.getIdToken(!!f) : Promise.resolve(null) };   // jembatan untuk game/gc.js (v38 Game Center UI)
 $("#gccard").onclick = () => window.MSFX_GC && window.MSFX_GC.open();
+$("#mrcard").onclick = () => window.MSFX_MR && window.MSFX_MR.open();
+/* v49 — GERBANG PELUNCURAN Music Room.
+   Music Room baru berfungsi setelah DUA hal disiapkan: Rules `firestore-rules-v49-MUSIC-USULAN.txt`
+   di-deploy, dan SPOTIFY_CLIENT_ID + SPOTIFY_CLIENT_SECRET diset di Netlify. Selama keduanya belum ada,
+   panel tetap terbuka tetapi pencarian lagu membalas 503 dan setiap tulis ditolak Firestore.
+   Karena itu, selama MR_STAFF_ONLY masih true kartunya HANYA tampil untuk staff: Anda bisa menguji
+   sendiri langsung di produksi tanpa member melihat menu yang belum berfungsi.
+   >>> SETELAH kedua hal itu siap: ubah satu baris di bawah menjadi `false`, lalu deploy. Selesai. <<< */
+const MR_STAFF_ONLY = true;
+function paintMusicCard() {
+  const c = $("#mrcard"); if (!c) return;
+  c.hidden = MR_STAFF_ONLY && !STAFF();
+}
+/* v49: jembatan SEMPIT untuk MSFX MUSIC ROOM (music/mr.js).
+   Modul musik TIDAK menyentuh Firebase sendiri — seluruh aksesnya lewat delapan fungsi di bawah ini,
+   supaya pemakaian Firestore untuk fitur ini terkumpul di satu tempat dan mudah diaudit.
+   Yang disimpan hanya METADATA lagu (id Spotify, judul, artis, sampul, durasi) dan keadaan pemutaran
+   bersama. TIDAK ADA audio yang disimpan maupun di-proxy: pemutaran terjadi di perangkat masing-masing
+   member lewat Spotify Embed resmi. Rules: firestore-rules-v49-MUSIC-USULAN.txt (belum di-deploy). */
+const MR_ROOMS = ["lounge", "focus", "party"];
+const mrOk = rid => MR_ROOMS.includes(rid);
+const mrRef = rid => doc(db, "musicRooms", rid);
+const mrQue = rid => collection(db, "musicRooms", rid, "queue");
+const mrMe = () => (auth.currentUser && auth.currentUser.uid) || "";
+const mrMyName = () => String((auth.currentUser && auth.currentUser.displayName) || "Member").slice(0, 30);
+const mrBad = () => Promise.reject(new Error("Room musik tidak dikenal."));
+window.MSFX_MRX = {
+  role: () => myRole,
+  uid: mrMe,
+  name: mrMyName,
+  token: f => auth.currentUser ? auth.currentUser.getIdToken(!!f) : Promise.resolve(null),
+  push: chatPush,
+  watchRoom(rid, cb) {
+    if (!mrOk(rid)) { cb(null); return () => {}; }
+    return onSnapshot(mrRef(rid), s => cb(s.exists() ? Object.assign({ id: s.id }, s.data()) : null), () => cb(null));
+  },
+  watchQueue(rid, cb) {
+    if (!mrOk(rid)) { cb([]); return () => {}; }
+    return onSnapshot(query(mrQue(rid), orderBy("createdAt", "asc"), limit(50)),
+      s => cb(s.docs.map(d => Object.assign({ id: d.id }, d.data()))), () => cb([]));
+  },
+  async ensureRoom(rid) {
+    if (!mrOk(rid)) return;
+    const s = await getDoc(mrRef(rid));
+    if (s.exists()) return;
+    /* Dibuat dalam keadaan KOSONG: belum ada DJ, belum ada lagu. Rules mewajibkan bentuk ini. */
+    await setDoc(mrRef(rid), { mode: "dj", djUid: "", djName: "", djUntil: serverTimestamp(),
+      trackId: "", trackName: "", trackArtist: "", trackImg: "", trackMs: 0, posMs: 0,
+      startedAt: serverTimestamp(), paused: true, byUid: "", byName: "", updatedAt: serverTimestamp() });
+  },
+  /* Tulis sebagian: Rules menilai dokumen HASIL gabungan, jadi field yang tidak dikirim tetap apa adanya.
+     `startedAt` selalu jam SERVER (bukan jam perangkat DJ) supaya semua pendengar menghitung posisi dari acuan yang sama. */
+  patchRoom(rid, patch) {
+    if (!mrOk(rid)) return mrBad();
+    const p = {};
+    for (const k of Object.keys(patch || {})) {
+      if (k.indexOf("keep") === 0) continue;                                  // penanda internal modul, bukan field dokumen
+      if (k === "startedAt") { p.startedAt = serverTimestamp(); continue; }
+      if (k === "djUntil") { p.djUntil = Timestamp.fromMillis(Math.round(patch[k])); continue; }
+      p[k] = patch[k];
+    }
+    p.updatedAt = serverTimestamp();
+    return updateDoc(mrRef(rid), p);
+  },
+  addTrack(rid, t) {
+    if (!mrOk(rid)) return mrBad();
+    return addDoc(mrQue(rid), {
+      trackId: String((t && t.trackId) || "").slice(0, 40),
+      name: String((t && t.name) || "").slice(0, 160),
+      artist: String((t && t.artist) || "").slice(0, 160),
+      img: String((t && t.img) || "").slice(0, 300),
+      ms: Math.max(0, Math.min(3600000, Math.round((t && t.ms) || 0))),
+      byUid: mrMe(), byName: mrMyName(), createdAt: serverTimestamp()
+    });
+  },
+  removeTrack(rid, qid) {
+    if (!mrOk(rid)) return mrBad();
+    return deleteDoc(doc(db, "musicRooms", rid, "queue", String(qid)));
+  }
+};
 // jembatan untuk store/st.js (MSFX Store 2.0, Stage 2–3): identitas + navigasi aplikasi (+ Storage untuk gambar produk). Data Store datang dari /.netlify/functions/store, bukan dari sini.
 window.MSFX_STX = {
   uid: () => (auth.currentUser && auth.currentUser.uid) || "", role: () => myRole,
@@ -3272,7 +3380,7 @@ function draw(u) {
       ${grp ? "" : `<div class="h"><b class="${mine ? "mine" : ""}"${m.bot ? "" : ` data-pf="${m.uid}"`}>${esc(nm)}</b>${m.bot ? '<em class="rb botb" title="Pesan otomatis dari sistem MSFX">BOT</em>' : `${vbOf(m.uid)}${roleBadge(m.uid)}`}${m.pinned ? `<span class="pn" title="Disematkan">${CXI.pin}</span>` : ""}${m.tag ? tagChip(m.tag) : ""}</div>`}
       ${m.replyName ? `<div class="q" data-th="${m.replyTo}">↩ ${esc(m.replyName)}${snip(m.replyTo, l)}</div>` : ""}
       ${stk ? window.MSFX_STK.bubble(stk.id) : m.body ? ((cur === "profit" && profitCard(m.body)) || `<div class="tx">${mentHtml(m, u.uid)}</div>`) : ""}
-      ${hasImg ? `<img class="pic" data-lb="${m.id}" src="${m.img}" alt="Gambar">` : ""}
+      ${hasImg ? `<span class="picw"><img class="pic" data-lb="${m.id}" src="${m.img}" alt="Gambar"></span>` : ""}
       ${hasVn ? vnHtml(m) : ""}
       <div class="ft">${m.editedAt ? "<em>diedit</em>" : ""}<span class="mt">${t}</span></div></div>
       ${chips(m, u)}${cnt[m.id] ? `<button class="chip" data-th="${m.id}">↩ ${cnt[m.id]} replies</button>` : ""}
@@ -3281,6 +3389,7 @@ function draw(u) {
   });
   F.innerHTML = (cur === "setup" && sview === "results" ? RES_NOTE : cur === "profit" ? PF_NOTE : "") + (html || (store[cur] && !store[cur].init ? SKEL : `<p style="text-align:center;margin-top:30px">${cur === "setup" && sview === "results" ? "Belum ada hasil atau testimoni dari member." : cur === "profit" ? "Belum ada yang pamer profit. Jadi yang pertama!" : STAFF_ROOMS.includes(cur) ? "Belum ada postingan di room ini." : "Belum ada pesan. Mulai diskusi pertama di room ini."}</p>`));
   window.MSFX_STK && window.MSFX_STK.hydrate(F);   // gambar stiker setelah innerHTML diganti
+  picHydrate(F);   // v49: ruang gambar dipesan sebelum tampil
   rxPrev = rxNext; if (store[cur] && store[cur].init) readyRoom = cur;
   const by = id => l.find(m => m.id === id), ref = id => doc(db, "rooms", cur, "messages", id);
   F.querySelectorAll("[data-rp]").forEach(b => b.onclick = () => { const m = by(b.dataset.rp); reply = { id: m.id, name: m.name || "Member", uid: m.uid }; draw(u); $("#in").focus(); });
@@ -3439,9 +3548,29 @@ async function sendSticker(u, id) {
 // ===== Voice note (hanya room diskusi; direkam di browser, disimpan di Firestore seperti gambar) =====
 const VN_MAX = 45, fmtDur = n => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
 let vn = null, vnCur = null, vnA = null;
-const vnHtml = m => `<div class="vn" data-vn="${m.id}"><button class="vnp" type="button" aria-label="Putar voice note">▶</button><div class="vnb"><i></i></div><span>${fmtDur(Math.round(m.dur || 0))}</span></div>`;
+/* v49: gambar pesan diberi ruang yang DIPESAN sebelum tampil, supaya feed tidak meloncat saat gambar selesai didekode.
+   Dipakai feed room maupun feed chat pribadi. Tanpa field Firestore baru: rasio dibaca dari gambarnya sendiri.
+   Gambar pesan berupa data: URI, jadi pada render ulang biasanya sudah complete -> langsung tampil tanpa kedip shimmer. */
+function picHydrate(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll(".picw:not(.is-on)").forEach(w => {
+    const img = w.querySelector(".pic"); if (!img) return;
+    const show = () => {
+      const nw = img.naturalWidth, nh = img.naturalHeight;
+      if (nw > 0 && nh > 0) { w.style.setProperty("--pr", nw + " / " + nh); if (nh / nw > 1.23) w.classList.add("is-tall"); }
+      w.classList.add("is-on");
+    };
+    const fail = () => w.classList.add("is-on", "is-err");
+    if (img.complete) return img.naturalWidth > 0 ? show() : fail();
+    img.addEventListener("load", show, { once: true });
+    img.addEventListener("error", fail, { once: true });
+  });
+}
+/* keadaan sibuk voice note room: ditandai sejak audio disiapkan sampai benar-benar berbunyi */
+const vnBusy = (id, on) => { const el = document.querySelector('.vn[data-vn="' + id + '"]'); if (el) { el.classList.toggle("is-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } };
+const vnHtml = m => `<div class="vn" data-vn="${m.id}"><button class="vnp" type="button" aria-label="Putar voice note">▶</button><div class="vnb"><i></i></div><span>${fmtDur(Math.round(m.dur || 0))}</span><i class="vnl" aria-hidden="true"></i></div>`;
 function vnPaint() { document.querySelectorAll(".vn").forEach(el => { const on = vnA && el.dataset.vn === vnCur, pr = on && vnA.duration ? vnA.currentTime / vnA.duration : 0;
-  el.querySelector(".vnp").textContent = on && !vnA.paused ? "⏸" : "▶"; el.querySelector("i").style.width = (pr * 100) + "%"; }); }
+  el.querySelector(".vnp").textContent = on && !vnA.paused ? "⏸" : "▶"; el.querySelector(".vnb i").style.width = (pr * 100) + "%"; }); }
 // v26.3: data: URI → Blob URL bertipe MIME benar (Safari/WebView lebih andal dengan blob), cek canPlayType, satu pemutar suara aktif, audio session "playback".
 const vstop = {}; function vnBlobUrl(d) { const k = d.indexOf(","), mime = (/^data:([^;,]+)/.exec(d) || [, "audio/mp4"])[1], bin = atob(d.slice(k + 1)), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type: mime })); }
 function vnPlay(m) { if (!m || !m.voice) return;
@@ -3451,9 +3580,10 @@ function vnPlay(m) { if (!m || !m.voice) return;
   let url; try { url = vnBlobUrl(String(m.voice)); } catch { err("File voice note rusak atau tidak valid."); vnPaint(); return; }
   const a = new Audio(); a.preload = "auto"; a.setAttribute("playsinline", ""); a.muted = false; a.volume = 1;
   const mime = (/^data:([^;,]+)/.exec(String(m.voice)) || [, ""])[1]; if (mime && !a.canPlayType(mime)) { URL.revokeObjectURL(url); err("Format voice note (" + mime.replace("audio/", "") + ") dari pengirim tidak didukung di perangkat ini."); return; }
-  vnA = a; vnCur = m.id; a.src = url;
-  a.ontimeupdate = a.onplay = a.onpause = vnPaint; a.onended = () => { if (vnA === a) { vnA = null; vnCur = null; } URL.revokeObjectURL(url); vnPaint(); };
-  a.onerror = () => { err(a.error && a.error.code === 4 ? "Format voice note ini tidak didukung perangkat Anda." : "Voice note gagal diputar."); if (vnA === a) { vnA = null; vnCur = null; } URL.revokeObjectURL(url); vnPaint(); };
+  vnA = a; vnCur = m.id; a.src = url; vnBusy(m.id, true);
+  a.ontimeupdate = a.onplay = a.onpause = vnPaint; a.onplaying = () => { vnBusy(m.id, false); vnPaint(); };
+  a.onended = () => { vnBusy(m.id, false); if (vnA === a) { vnA = null; vnCur = null; } URL.revokeObjectURL(url); vnPaint(); };
+  a.onerror = () => { vnBusy(m.id, false); err(a.error && a.error.code === 4 ? "Format voice note ini tidak didukung perangkat Anda." : "Voice note gagal diputar."); if (vnA === a) { vnA = null; vnCur = null; } URL.revokeObjectURL(url); vnPaint(); };
   a.play().catch(e => { if (e && e.name === "AbortError") return; err(e && e.name === "NotAllowedError" ? "Ketuk ▶ sekali lagi untuk memutar voice note." : "Voice note tidak bisa diputar di perangkat ini."); if (vnA === a) { vnA = null; vnCur = null; } URL.revokeObjectURL(url); vnPaint(); }); }
 vstop.room = () => { try { vnA && vnA.pause(); } catch {} vnPaint(); };
 function vnSeek(id, e) { if (!vnA || vnCur !== id || !vnA.duration) return; const r = e.currentTarget.getBoundingClientRect(); vnA.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * vnA.duration; vnPaint(); }
@@ -3712,7 +3842,7 @@ function watchDir() {   // daftar member diambil berkala (bukan listener realtim
   dirOff && dirOff(); let dead = false, tm = null;
   const apply = s => {
     dirDocs = s.docs.map(d => ({ id: d.id, ...d.data(), name: d.data().name || "Member" })); dirMore = s.size >= dirLimit;
-    dirDocs.forEach(p => setRoleP(p.id, p)); const mp = cu && dirDocs.find(p => p.id === cu.uid); if (mp && normRole(mp.role) !== myRole) { myRole = normRole(mp.role); paintWelcome(); }   // role saya berubah di server → tampilan ikut (tanpa baca tambahan)
+    dirDocs.forEach(p => setRoleP(p.id, p)); const mp = cu && dirDocs.find(p => p.id === cu.uid); if (mp && normRole(mp.role) !== myRole) { myRole = normRole(mp.role); paintWelcome(); try { paintMusicCard(); } catch {} }   // role saya berubah di server → tampilan ikut (tanpa baca tambahan)
     dirDocs.forEach(p => { if (photos.get(p.id) !== (p.photo || "")) { photos.set(p.id, p.photo || ""); photoVer++; } }); renderDir(); renderTyping();
     const fr = dirDocs.filter(p => !known.has(p.id)); dirDocs.forEach(p => known.add(p.id)); if (fr.length && known.size > fr.length) refreshCount();
     const last = dirDocs[dirDocs.length - 1];
@@ -6250,7 +6380,7 @@ const MSG = (() => {
       if (m.deleted) inner = "🚫 Pesan ini telah dihapus";
       else { if (m.fwd && typeof m.fwd.uid === "string") inner += `<div class="fw" data-fu="${esc(m.fwd.uid)}" role="button" tabindex="0"><span class="fwl">↪ Diteruskan</span>dari <b>${esc(m.fwd.uid === me.uid ? "Kamu" : String(m.fwd.name || "Member").slice(0, 30))}</b></div>`;
         if (m.replyName) inner += `<div class="rq" data-q="${esc(m.replyTo || "")}"><b>${esc(m.replyName)}</b>${esc(m.replyText || "")}</div>`;
-        if (m.type === "image" && typeof m.img === "string" && m.img.startsWith("data:image/jpeg;base64,")) inner += `<img class="pic" data-lb="${m.id}" src="${m.img}" alt="Gambar">`;
+        if (m.type === "image" && typeof m.img === "string" && m.img.startsWith("data:image/jpeg;base64,")) inner += `<span class="picw"><img class="pic" data-lb="${m.id}" src="${m.img}" alt="Gambar"></span>`;
         if (isVN(m)) inner += dvHtml(m);
         else if (m.type === "file" && m.file) inner += `<div class="fc" data-f="${m.id}"><span class="fi">${FILE_ICON[ext(m.file.name)] || "📎"}</span><div><b>${esc(m.file.name)}</b><small>${fsz(+m.file.size || 0)} · ketuk untuk membuka</small></div></div>`;
         if (stk) inner += window.MSFX_STK.bubble(stk.id);
@@ -6259,8 +6389,9 @@ const MSG = (() => {
       html += `<div class="b ${mine ? "me" : "th"}${gs ? " gs" : " gf"}${isNew ? " new" : ""}${m.deleted ? " del" : ""}${stk ? " stkb" : ""}${sel === m.id ? " sel" : ""}" data-id="${m.id}">${inner}<span class="mt">${hm(m.ms)}${st}</span>${act}</div>`; });
     if (html === lastHtml) return; lastHtml = html;
     const near = (openFresh && restoreY == null) || F.scrollHeight - F.scrollTop - F.clientHeight < 160, pH = F.scrollHeight, pT = F.scrollTop, lastMine = l.length && l[l.length - 1].uid === me.uid && !shown.has(l[l.length - 1].id);
-    F.innerHTML = html || `<div class="empty"><span>${!mst.init ? "Memuat pesan…" : draft ? "Mulai percakapan dengan " + esc(nameOf(o)) + "." : "Belum ada pesan."}</span></div>`;
+    F.innerHTML = html || (!mst.init ? SKEL : `<div class="empty"><span>${draft ? "Mulai percakapan dengan " + esc(nameOf(o)) + "." : "Belum ada pesan."}</span></div>`);   // v49: skeleton saat muat awal
     window.MSFX_STK && window.MSFX_STK.hydrate(F);   // gambar stiker setelah innerHTML diganti
+    picHydrate(F);   // v49: ruang gambar dipesan sebelum tampil
     if (restoreY != null && msgs.size) { F.scrollTop = restoreY; restoreY = null; stick = F.scrollHeight - F.scrollTop - F.clientHeight < 80; }   // kembali ke posisi baca terakhir
     else if (keepPos) { F.scrollTop = pT + F.scrollHeight - pH; keepPos = false; } else if (near || lastMine) { F.scrollTop = F.scrollHeight; stick = true; } else F.scrollTop = pT;   // pesan sendiri selalu turun ke bawah; pesan masuk hanya jika sudah dekat bawah
     shown = new Set(ids); if (mst.init) openFresh = false; dvPaint();

@@ -5,9 +5,12 @@
 //   rush  : replay urutan panggilan logika (spawn/shown/tap/miss/pause) + batas mekanis + kewajaran waktu reaksi (TIDAK bisa membuktikan manusia).
 //   quiz  : soal & kunci hanya di server (token tersegel); jawaban dinilai server.
 //   mkt   : skenario SIMULASI dibangkitkan server (acak kripto), hasil tersembunyi sampai pilihan dikirim; waktu keputusan diukur SERVER.
+//   pat   : replay deterministik penuh (papan diacak dari seed server + log ketukan) memakai pattern-logic.js yang SAMA dengan klien.
+//   rsk   : replay deterministik penuh (8 jalur harga dibangkitkan dari seed server sebelum pemain beraksi + log aksi per tick) memakai risk-logic.js yang SAMA dengan klien.
 "use strict";
 const S = require("./gc-seal.js"), RU = require("./gc-rules.js"), QB = require("./gc-quiz-bank.js");
 const G = require("./gc-shared/gold-logic.js"), R = require("./gc-shared/rush-logic.js"), Q = require("./gc-shared/quiz-logic.js"), M = require("./gc-shared/market-logic.js"), MD = require("./gc-shared/market-data.js");
+const P = require("./gc-shared/pattern-logic.js"), RK = require("./gc-shared/risk-logic.js");
 
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const un = (rc, extra) => Object.assign({ status: "unverified", rc }, extra || {});
@@ -166,5 +169,90 @@ const mkt = {
   }
 };
 
-const GAMES = { gold, quiz, rush, mkt };
-module.exports = { GAMES, RUSH, TICK, MAX_TICKS, QMIN_MS, mktInstance };
+/* ===================== PATTERN MATCH ===================== */
+// Papan diacak server dari seed, lalu SELURUH ketukan pemain diputar ulang dengan pattern-logic.js yang sama dengan klien: skor resmi selalu
+// hasil hitung-ulang server. Batas jujur: susunan kartu ikut diketahui perangkat pemain (kartu harus digambar setelah dibuka), jadi replay
+// membuktikan skor berasal dari urutan ketukan yang dikirim, bukan membuktikan pemainnya manusia — sama seperti seed Gold Hunter.
+// Jeda minimum antar-ketukan (120 ms) + kunci kartu salah (700 ms) membatasi kecepatan satu putaran, dan too_fast menolak hasil yang
+// lebih cepat dari waktu nyata sejak sesi dibuat.
+const PAT = { MAX_EV: 260, JITTER: 60, END_SLACK: 1200, MAX_T: 200000 };   // END_SLACK hanya menyerap bolak-balik jaringan (buat sesi -> kirim hasil):
+                                                                           // harus JAUH di bawah durasi tercepat satu papan tuntas (16 x MIN_GAP = 1920 ms),
+                                                                           // kalau tidak pemeriksaan too_fast tidak pernah menolak apa pun.
+const pat = {
+  maxBody: 24000,
+  create() { const sd = S.rndSeed(); return { pub: { seed: sd, pairs: P.CFG.PAIRS, cards: P.CARDS, duration: P.CFG.DURATION }, sec: { sd } }; },
+  // sub: { ev: [[kartu, t], ...], end: t, c: { score, st:"won"|"lost", m: pasangan benar, x: tebakan salah } }
+  verify(sec, sub, ctx) {
+    if (!sub || typeof sub !== "object" || !Array.isArray(sub.ev) || !sub.c || typeof sub.c !== "object") return un("bad_shape");
+    const c = sub.c;
+    if (!isInt(c.score, 0, 1e7) || !isInt(c.m, 0, P.CFG.PAIRS) || !isInt(c.x, 0, 1e4) || (c.st !== "won" && c.st !== "lost")) return un("bad_shape");
+    if (sub.ev.length > PAT.MAX_EV || !isInt(sub.end, 0, PAT.MAX_T)) return un("bad_shape");
+    const claimed = { score: c.score };
+    const s = P.createPattern(sec.sd); P.begin(s, 0);
+    let last = 0;
+    for (const e of sub.ev) {
+      if (!Array.isArray(e) || e.length !== 2) return un("bad_log", { claimed });
+      const i = e[0], t = e[1];
+      if (!isInt(i, 0, P.CARDS - 1) || !isInt(t, 0, PAT.MAX_T)) return un("bad_log", { claimed });
+      if (t < last - PAT.JITTER) return un("bad_order", { claimed });
+      last = Math.max(last, t);
+      P.flip(s, i, t);
+    }
+    if (sub.end < last - PAT.JITTER) return un("bad_order", { claimed });
+    P.settle(s, sub.end);
+    if (s.status === "run") return un("no_end", { claimed });
+    const st = P.stats(s);
+    if (s.status !== c.st || s.score !== c.score || st.matches !== c.m || st.misses !== c.x) return un("claim_mismatch", { claimed });
+    if (ctx.elapsed < sub.end - PAT.END_SLACK) return un("too_fast", { claimed });
+    if (s.score > RU.MAX_SCORE.pat) return un("over_cap", { claimed });
+    return { status: "verified", score: s.score, method: "replay", trust: "high",
+      stats: { score: s.score, pairs: st.matches, misses: st.misses, flips: st.flips, acc: st.acc, perfect: st.perfect, won: st.won, secs: round(st.used / 1000, 1) } };
+  }
+};
+
+/* ===================== RISK GUARD ===================== */
+// Delapan jalur harga dibangkitkan SEKALI dari seed server saat createRisk(), sebelum pemain beraksi, sehingga aksi pemain tidak pernah
+// menggeser aliran angka acak dan replay selalu bit-identik. Log = [gap, aksi] per tick, bentuk yang sama dengan Gold Hunter.
+// Maksimum satu aksi per tick (gap 0 hanya untuk entri pertama), aksi harus terjadi sebelum permainan berakhir, dan too_fast menolak
+// permainan yang disimulasikan lebih cepat dari 10 tick per detik.
+const RSK = { MAX_LOG: 120, SLACK_MS: 1500 };
+const rsk = {
+  maxBody: 20000,
+  create() { const sd = S.rndSeed(); return { pub: { seed: sd, rounds: RK.CFG.ROUNDS, tps: RK.CFG.TPS, roundTicks: RK.CFG.ROUND_TICKS, start: RK.CFG.START, margin: RK.CFG.MARGIN }, sec: { sd } }; },
+  // sub: { n: jumlah tick, log: [gap, aksi, ...] (aksi 1 = potong, 2 = separuh), c: { score, st:"won"|"lost" } }
+  verify(sec, sub, ctx) {
+    if (!sub || typeof sub !== "object" || !Array.isArray(sub.log) || !sub.c || typeof sub.c !== "object") return un("bad_shape");
+    const n = sub.n, log = sub.log, c = sub.c;
+    if (!isInt(n, 1, RK.MAX_TICKS) || log.length % 2 !== 0 || log.length > 2 * RSK.MAX_LOG) return un("bad_shape");
+    if (!isInt(c.score, 0, 1e7) || (c.st !== "won" && c.st !== "lost")) return un("bad_shape");
+    const claimed = { score: c.score };
+    const at = [], acts = []; let cum = 0;
+    for (let i = 0; i < log.length; i += 2) {
+      const gap = log[i], a = log[i + 1];
+      if (!isInt(gap, 0, RK.MAX_TICKS) || (a !== 1 && a !== 2)) return un("bad_log", { claimed });
+      if (i > 0 && gap === 0) return un("bad_log", { claimed });            // klien hanya mencatat SATU aksi per tick
+      cum += gap; if (cum > n) return un("bad_log", { claimed });            // aksi tidak boleh melewati tick terakhir yang dimainkan
+                                                                              // (cum === n sah: itu aksi POTONG yang MENGAKHIRI permainan di tick terakhir;
+                                                                              //  bila permainan justru berakhir karena step, aksi itu tak terpakai dan tertangkap oleh pemeriksaan e < at.length)
+      at.push(cum); acts.push(a);
+    }
+    const s = RK.createRisk(sec.sd); RK.begin(s);
+    let e = 0, k = 0;
+    while (s.status === "play" && k < RK.MAX_TICKS) {
+      while (e < at.length && at[e] === k) { RK.act(s, acts[e] === 1 ? "cut" : "half"); e++; }
+      if (s.status !== "play") break;
+      RK.step(s); k++;
+    }
+    if (s.status === "play") return un("no_end", { claimed });
+    if (e < at.length) return un("bad_log", { claimed });                   // ada aksi yang tidak pernah terpakai -> log tidak konsisten
+    const st = RK.stats(s);
+    if (k !== n || s.status !== c.st || st.score !== c.score) return un("claim_mismatch", { claimed });
+    if (ctx.elapsed < (k * 1000) / RK.CFG.TPS - RSK.SLACK_MS) return un("too_fast", { claimed });
+    if (st.score > RU.MAX_SCORE.rsk) return un("over_cap", { claimed });
+    return { status: "verified", score: st.score, method: "replay", trust: "high",
+      stats: { score: st.score, eq: st.eq, pnl: st.pnl, rounds: st.rounds, cut: st.cut, stopped: st.stopped, held: st.held, won: st.won, ticks: k } };
+  }
+};
+
+const GAMES = { gold, quiz, rush, mkt, pat, rsk };
+module.exports = { GAMES, RUSH, TICK, MAX_TICKS, QMIN_MS, PAT, RSK, mktInstance };

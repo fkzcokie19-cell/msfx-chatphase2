@@ -5,8 +5,8 @@
 //   * Status (selesai / bisa diklaim) SELALU dihitung ulang dari penghitung tersimpan; tidak ada flag "selesai" yang dikirim klien.
 //   * Hadiah = XP Game Center (TERPISAH dari MSFX Points / MSFX Store / hadiah komunitas). Klaim satu kali lewat dokumen ledger ber-ID tetap (lihat ledgerId).
 // Penghitung tersimpan di dokumen gcProgress/{uid} (tidak ada koleksi baru):
-//   dm = { k: "20261015", g, q, r, m, cl: { <idMisi>: waktuKlaim } }   misi HARI INI (hari WIB); direset otomatis saat k berubah
-//   c  = { p, gw, qok, qp, rf }                                         penghitung achievement seumur akun
+//   dm = { k: "20261015", g, q, r, m, pt, rg, cl: { <idMisi>: waktuKlaim } }   misi HARI INI (hari WIB); direset otomatis saat k berubah
+//   c  = { p, gw, qok, qp, rf, ppf, rgw }                                penghitung achievement seumur akun
 //   acl = { <idAchievement>: waktuKlaim }                               achievement yang sudah diklaim
 "use strict";
 const RU = require("./gc-rules.js");
@@ -20,7 +20,9 @@ const MISSIONS = [
   { id: "d_gold", game: "gold", key: "g", target: 1, xp: 20, name: "Main 1x Gold Hunter", desc: "Selesaikan 1 pertandingan resmi (terverifikasi)" },
   { id: "d_quiz", game: "quiz", key: "q", target: 3, xp: 30, name: "Jawab 3 pertanyaan Trading Quiz", desc: "Jawab 3 soal dengan benar di kuis resmi" },
   { id: "d_rush", game: "rush", key: "r", target: 1, xp: 25, name: "Capai skor 100 di Reaction Rush", desc: "Satu ronde resmi dengan skor minimal 100" },
-  { id: "d_mkt", game: "mkt", key: "m", target: 1, xp: 15, name: "Selesaikan 1x Market Challenge", desc: "Ambil 1 keputusan resmi sebelum waktu habis" }];
+  { id: "d_mkt", game: "mkt", key: "m", target: 1, xp: 15, name: "Selesaikan 1x Market Challenge", desc: "Ambil 1 keputusan resmi sebelum waktu habis" },
+  { id: "d_pat", game: "pat", key: "pt", target: 1, xp: 20, name: "Tuntaskan 1 papan Pattern Match", desc: "Cocokkan seluruh 8 pasangan sebelum waktu habis" },
+  { id: "d_rsk", game: "rsk", key: "rg", target: 1, xp: 25, name: "Lewati 8 ronde Risk Guard", desc: "Selesaikan 8 ronde resmi tanpa kena margin call" }];
 
 const life = p => (p && p.c) || {};
 const playsOf = p => RU.GAMES.reduce((s, g) => s + n0(p && p.tot && p.tot[g] && p.tot[g].n), 0);
@@ -32,7 +34,9 @@ const ACHIEVEMENTS = [
   { id: "perfect_quiz", icon: 1, target: 1, xp: 40, name: "Perfect Score", desc: "Raih nilai sempurna di Trading Quiz", val: p => n0(life(p).qp) },
   { id: "gold_champ", icon: 0, target: 3, xp: 40, name: "Gold Champion", desc: "Menangkan 3 ronde Gold Hunter", val: p => n0(life(p).gw) },
   { id: "speedster", icon: 2, target: 3, xp: 40, name: "Speedster", desc: "3 ronde Reaction Rush dengan reaksi rata-rata < 0,5 dtk", val: p => n0(life(p).rf) },
-  { id: "all_rounder", icon: 2, target: 4, xp: 60, name: "All-Rounder", desc: "Mainkan keempat game secara resmi", val: p => kinds(p) }];
+  { id: "all_rounder", icon: 2, target: 4, xp: 60, name: "All-Rounder", desc: "Mainkan 4 game berbeda secara resmi", val: p => kinds(p) },
+  { id: "pattern_pro", icon: 1, target: 3, xp: 40, name: "Pattern Pro", desc: "Tuntaskan 3 papan Pattern Match tanpa satu pun tebakan salah", val: p => n0(life(p).ppf) },
+  { id: "risk_guardian", icon: 0, target: 3, xp: 50, name: "Risk Guardian", desc: "Lewati 8 ronde Risk Guard 3x tanpa margin call", val: p => n0(life(p).rgw) }];
 
 /* Kontribusi SATU hasil terverifikasi. score & st = hasil hitung-ulang server (bukan kiriman klien). Hanya angka bulat > 0 yang dikembalikan. */
 function contrib(game, score, st) {
@@ -41,6 +45,8 @@ function contrib(game, score, st) {
   else if (game === "quiz") { const ok = n0(st.ok); if (ok) { day.q = ok; lf.qok = ok; } if (n0(st.n) > 0 && st.ok === st.n) lf.qp = 1; }
   else if (game === "rush") { if (n0(score) >= 100) day.r = 1; if (n0(st.hits) >= RUSH_MIN_HITS && n0(st.avg) > 0 && st.avg < SPEED_MS) lf.rf = 1; }
   else if (game === "mkt") { if (st.timeout === false) day.m = 1; }
+  else if (game === "pat") { if (st.won === true) { day.pt = 1; if (st.perfect === true) lf.ppf = 1; } }
+  else if (game === "rsk") { if (st.won === true) { day.rg = 1; lf.rgw = 1; } }
   return { day, life: lf };
 }
 /* base + sign*inc, tidak pernah di bawah 0; field lain pada base dipertahankan. */
