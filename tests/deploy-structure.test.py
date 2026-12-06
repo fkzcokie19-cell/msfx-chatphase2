@@ -50,13 +50,13 @@ for e in entries:
 # tp2-. Prefix itu WAJIB: nama `news` ada di kedua proyek dengan isi berbeda
 # (Community = AI News Predictor, Terminal = Finnhub news), jadi tanpa prefix
 # salah satu menimpa yang lain saat deploy.
-COMMUNITY_FN = ['ai.js', 'companion.js', 'game.js', 'market.js', 'news-tick.js', 'news.js', 'points.js', 'push.js', 'recruit.js', 'store-expire.js', 'store.js', 'turn.js', 'welcome.js']   # P2: + market.js (proxy harga; menggantikan API key yang dulu di-hard-code di index.html)
+COMMUNITY_FN = ['ai.js', 'companion.js', 'game.js', 'market.js', 'news-tick.js', 'news.js', 'points.js', 'push.js', 'recruit.js', 'spotify.js', 'store-expire.js', 'store.js', 'turn.js', 'welcome.js']   # v49: + spotify (pencarian lagu Music Room; metadata saja, tanpa audio)   # P2: + market.js (proxy harga; menggantikan API key yang dulu di-hard-code di index.html)
 P2_FN = ['terminal-session.js']
 TP2_FN = ['tp2-cryptoquote.js', 'tp2-entitlement.js', 'tp2-fedwatch.js', 'tp2-health.js', 'tp2-intelfeed.js', 'tp2-news.js', 'tp2-quote.js']
 EXPECT = sorted(COMMUNITY_FN + P2_FN + TP2_FN)
 ok(files == EXPECT, f'file fungsi lengkap: {files}')
 # Function Community LAMA harus utuh — tidak satu pun hilang atau berganti nama.
-ok(all(f in files for f in COMMUNITY_FN), f'10 function Community lama utuh: {[f for f in COMMUNITY_FN if f not in files]}')
+ok(all(f in files for f in COMMUNITY_FN), f'function Community utuh ({len(COMMUNITY_FN)} berkas): {[f for f in COMMUNITY_FN if f not in files]}')
 # Nama `news` Community tidak boleh tertimpa oleh versi Terminal.
 ok('news.js' in files and 'tp2-news.js' in files, 'news.js (Community) dan tp2-news.js (Terminal) hidup berdampingan — tidak saling menimpa')
 # Subfolder: HANYA yang berawalan underscore (Netlify mengabaikannya sebagai
@@ -114,7 +114,12 @@ ok(True, 'catatan: tidak ada package.json di project; ini sah selama semua depen
 for p in ('version.json', 'deploy-check.html', 'game/gc-loader.js', 'game/gc.js', 'game/gc.css', '404.html', 'game/games/core.js', 'game/games/api.js', 'game/games/official.js', 'game/games/games.css', 'game/games/gold-hunter.js', 'game/games/trading-quiz.js', 'game/games/reaction-rush.js', 'game/games/market-challenge.js', 'store/st-loader.js', 'store/st.js', 'store/st.css', 'store/st-api.js', 'store/st-util.js', 'store/st-admin.js', 'store/st-cart.js', 'store/st-orders.js', 'store/st-img.js', 'storage-rules-v46-USULAN.txt', 'firebase-messaging-sw.js', 'manifest.webmanifest'):
     ok(os.path.isfile(os.path.join(ROOT, p)) and os.path.getsize(os.path.join(ROOT, p)) > 0, f'file statis ada & tidak kosong: {p}')
 import json
-ok(json.load(open(os.path.join(ROOT, 'version.json')))['version'] == 'v48', 'version.json = v48')
+import re
+# v49: dulu dikunci 'v48' secara tetap, jadi harus disunting setiap rilis. Yang perlu dijaga adalah
+# version.json punya penanda versi berbentuk vNN dan cocok dengan CHANGELOG rilis ini — bukan nomornya.
+_v = json.load(open(os.path.join(ROOT, 'version.json')))['version']
+ok(re.match(r'^v\d+$', str(_v)) is not None, f'version.json punya penanda versi berbentuk vNN: {_v}')
+ok(os.path.isfile(os.path.join(ROOT, f'CHANGELOG-{_v}.md')), f'CHANGELOG untuk versi terpasang ada: CHANGELOG-{_v}.md')
 
 # 5. regresi: berkas yang TIDAK boleh berubah
 # firestore.rules (v44 = v43 = USULAN, belum di-deploy; v44 hanya mengganti baris header): isi lama harus utuh. Buang baris header + blok gc* (di paling bawah) -> HARUS identik byte-per-byte dengan v38/v40/v42.

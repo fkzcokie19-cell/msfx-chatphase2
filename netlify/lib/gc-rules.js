@@ -2,14 +2,14 @@
 // XP Game Center TERPISAH dari MSFX Points: modul ini tidak menyentuh pointWallets/pointLedger/redemptions.
 "use strict";
 
-const GAMES = ["gold", "quiz", "rush", "mkt"];
-const NAMES = { gold: "Gold Hunter", quiz: "Trading Quiz", rush: "Reaction Rush", mkt: "Market Challenge" };
-const TTL_MS = { gold: 15 * 60e3, quiz: 30 * 60e3, rush: 10 * 60e3, mkt: 10 * 60e3 };   // umur sesi sejak dibuat
+const GAMES = ["gold", "quiz", "rush", "mkt", "pat", "rsk"];
+const NAMES = { gold: "Gold Hunter", quiz: "Trading Quiz", rush: "Reaction Rush", mkt: "Market Challenge", pat: "Pattern Match", rsk: "Risk Guard" };
+const TTL_MS = { gold: 15 * 60e3, quiz: 30 * 60e3, rush: 10 * 60e3, mkt: 10 * 60e3, pat: 15 * 60e3, rsk: 15 * 60e3 };   // umur sesi sejak dibuat
 // Batas laju (ditegakkan lewat penghitung atomik Firestore bersama). Per member per jam WIB.
 const LIMIT = { sessHour: 30, sessHourGame: 12, sessDay: 60, minGapMs: 2000 };   // sessDay: pagar kuota tulis Spark — satu akun tak bisa menghabiskan kuota harian proyek
-const DAILY = { xpCap: 300, plays: { gold: 5, quiz: 3, rush: 5, mkt: 6 } };                // XP & jumlah main yang dihargai XP per hari WIB
+const DAILY = { xpCap: 300, plays: { gold: 5, quiz: 3, rush: 5, mkt: 6, pat: 5, rsk: 4 } };                // XP & jumlah main yang dihargai XP per hari WIB
 const LEVEL_XP = 500, BOARD_TOP = 50, RECENT = 20, SESSION_RETENTION_DAYS = 90, RESULT_RETENTION_DAYS = 400, RATE_RETENTION_DAYS = 3;
-const MAX_SCORE = { gold: 12000, quiz: 1500, rush: 12000, mkt: 150 };                     // batas mekanis mutlak (pagar terakhir, di atas hasil replay)
+const MAX_SCORE = { gold: 12000, quiz: 1500, rush: 12000, mkt: 150, pat: 1600, rsk: 1200 };                     // batas mekanis mutlak (pagar terakhir, di atas hasil replay)
 
 // XP dihitung dari hasil TERVERIFIKASI server (bukan angka kiriman klien).
 function xpFor(game, st) {
@@ -17,6 +17,8 @@ function xpFor(game, st) {
   if (game === "quiz") return st.ok * 4 + (st.n > 0 && st.ok === st.n ? 10 : 0);
   if (game === "rush") return Math.min(50, Math.floor(st.score / 60));
   if (game === "mkt") return st.timeout ? 0 : st.ok ? 20 : 5;
+  if (game === "pat") return Math.min(40, Math.floor(st.score / 35)) + (st.perfect ? 10 : 0);
+  if (game === "rsk") return Math.min(45, Math.floor(st.score / 12)) + (st.won ? 10 : 0);
   return 0;
 }
 const levelOf = xp => 1 + Math.floor(Math.max(0, xp) / LEVEL_XP);
