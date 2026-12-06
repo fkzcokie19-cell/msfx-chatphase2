@@ -1,0 +1,6 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>html,body{margin:0;background:#000}</style></head><body>
+<!-- Harness uji E2E mode RESMI: meniru elemen DOM app + jembatan token (MSFX_GCX.token). Token berasal dari server uji (/__tok), BUKAN Firebase asli. -->
+<span id="mename" hidden>TraderPro</span><span id="meav" hidden></span><button id="bell" hidden></button><i id="bn" hidden>3</i>
+<script>window.MSFX_GCX={role:()=>"MEMBER",back:()=>window.MSFX_GC.close(),push:()=>{},token:async f=>{const r=await fetch("/__tok?force="+(f?1:0),{cache:"no-store"});return r.ok?r.text():null}};</script>
+<script src="/game/gc-loader.js" defer></script></body></html>

@@ -1,0 +1,73 @@
+
+A. _lib/http.js — timeout, retry, redaksi secret
+  ✓ fetchJson mem-parse JSON yang valid
+  ✓ retry pada HTTP 500 lalu berhasil (error sementara)
+  ✓ TIDAK retry pada HTTP 401 (error permanen)
+  ✓ timeout memicu error, bukan menggantung
+  ✓ respons non-JSON ditolak (bukan di-parse paksa)
+  ✓ redact() menyembunyikan token/apikey dari URL
+  ✓ pesan error provider tidak membawa API key
+
+B. _lib/cache.js — TTL, dedup, stale-on-error
+  ✓ hit cache dalam TTL: producer hanya dipanggil 1x
+  ✓ TTL kedaluwarsa: producer dipanggil lagi
+  ✓ dedup: 5 request bersamaan = 1 panggilan provider
+  ✓ producer gagal + ada data lama: kembalikan stale:true (bukan data palsu)
+  ✓ producer gagal tanpa data lama: error dilempar (tidak mengarang nilai)
+
+C. _lib/respond.js — rate limit, method guard, CORS
+  ✓ rate limit: request ke-N+1 dari IP sama ditolak 429
+  ✓ method POST ditolak 405 (proxy hanya GET)
+[msfx-fn] unhandled: internal detail xyz
+  ✓ exception di handler jadi 502 tanpa membocorkan stack
+  ✓ tanpa ALLOWED_ORIGINS: tidak ada header CORS (bukan open proxy)
+  ✓ dengan ALLOWED_ORIGINS: hanya origin terdaftar yang dapat header
+
+D. quote.js — Twelve Data proxy
+  ✓ tanpa parameter symbol: 400
+  ✓ symbol di luar allowlist ditolak 400 (anti penyalahgunaan kuota)
+  ✓ env var belum diset: 503 NOT CONFIGURED (bukan angka palsu)
+  ✓ respons sukses: harga + changePercent + dataStatus LIVE
+  ✓ changePercent dihitung dari previous_close kalau provider tidak mengirimnya
+  ✓ changePercent null (bukan 0) kalau tidak ada data pembanding
+  ✓ Twelve Data balas status:error (HTTP 200) tetap dianggap gagal
+  ✓ kuota habis (429) diteruskan sebagai 429, bukan data tebakan
+  ✓ request kedua dilayani dari cache (meta.cached=true, hemat kuota)
+  ✓ API key TIDAK muncul di body respons apa pun
+  ✓ allowlist quote.js tidak memuat simbol OANDA berbayar
+
+E. cryptoquote.js — Finnhub proxy
+  ✓ simbol forex OANDA ditolak (free tier Finnhub tidak mendukungnya)
+  ✓ Finnhub balas c=0 & pc=0 → "tidak tersedia", BUKAN harga 0
+  ✓ quote crypto sukses menghitung changePercent dari previous close
+
+F. news.js — tanpa headline karangan
+  ✓ stripTags membuang HTML & entity, safeUrl menolak javascript:
+  ✓ validTs menolak timestamp kosong dan masa depan jauh
+  ✓ dedupe menggabungkan judul mirip & mencatat sumber tambahan
+  ✓ item tanpa pubDate DIBUANG (tidak diberi timestamp tebakan)
+  ✓ SEMUA sumber gagal → ok:false UNAVAILABLE (tidak ada fallback karangan)
+  ✓ RSS Google News diparse server-side (bukan via proxy CORS pihak ketiga)
+
+G. intelfeed.js — data makro resmi, forecast tidak dikarang
+  ✓ classifyRelease mengenali rilis high impact
+  ✓ num() memperlakukan "." FRED sebagai missing (null), bukan 0
+  ✓ tanpa FRED_API_KEY: errors terisi, tidak ada angka makro palsu
+  ✓ seri FRED diparse; forecast di calendar SELALU null
+  ✓ sebagian seri gagal: yang berhasil tetap tersaji + error per-seri transparan
+
+H. fedwatch.js — jadwal resmi vs probabilitas yang TIDAK tersedia
+  ✓ jadwal FOMC 2026 = 8 rapat, status OFFICIAL_SCHEDULED
+  ✓ jadwal 2027 = 8 rapat, DITANDAI tentative (sesuai Fed)
+  ✓ 2028 hanya 1 tanggal; 2029 & 2030 TIDAK ADA tanggal karangan
+  ✓ probabilities null + alasan jelas (bukan persen karangan)
+  ✓ ratePathProxy berlabel PROXY, isProbability=false, ada keterbatasan
+  ✓ filter ?meeting= mengembalikan satu rapat saja
+  ✓ tanpa FRED_API_KEY: jadwal tetap tersaji, target rate NOT CONNECTED
+
+I. health.js — diagnostik tanpa membocorkan nilai env
+  ✓ health melaporkan configured:boolean, bukan nilai key
+
+====================================================================
+UNIT TEST NETLIFY FUNCTIONS — 50 lulus, 0 gagal
+====================================================================

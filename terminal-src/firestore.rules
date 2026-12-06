@@ -1,0 +1,368 @@
+rules_version = '2';
+
+// =============================================================================
+// MSFX TERMINAL PRO2 — FIRESTORE SECURITY RULES  (v2.2 · 16 Oktober 2026)
+//   Header diperbarui v2.5.0 (17 Okt 2026): project tujuan berubah.
+//   LOGIKA RULE TIDAK DIUBAH SAMA SEKALI — hanya komentar ini.
+//
+// Firebase project: msfx-terminal-pro2   ← project resmi Terminal
+//   Rules ini BELUM di-deploy ke project baru. Project Firebase yang baru
+//   dibuat menolak SEMUA baca/tulis sampai Rules diterapkan, jadi registrasi
+//   akan gagal menyimpan profil sampai langkah ini dikerjakan.
+//   Deploy dilakukan MANUAL oleh pemilik — lihat docs/RULES_CHECKLIST.md.
+//   Samakan juga env var FIREBASE_PROJECT_ID di Netlify = msfx-terminal-pro2.
+//
+// Status uji: lint statis 19/19 LULUS · emulator 88 kasus BELUM DIJALANKAN
+//   (npm install diblokir di lingkungan build). JANGAN deploy ke produksi
+//   sebelum `npm install && npm run test:rules` hijau — docs/RULES_CHECKLIST.md
+// =============================================================================
+//
+// Rules ini ditulis dari pemetaan AKSES NYATA di index.html, bukan template
+// generik. Setiap blok di bawah menyebut fungsi frontend yang memakainya.
+//
+// CELAH YANG DITUTUP (ada di versi sebelumnya / default open rules):
+//
+//  1. BOT TOKEN TELEGRAM BOCOR KE SEMUA USER.
+//     Dulu: handleSaveTelegramSettings() menulis telegramBotToken ke
+//     users/{uid}, sementara attachRealtimeListeners() memanggil
+//     db.collection('users').onSnapshot() — SELURUH koleksi users. Artinya
+//     setiap user yang login bisa membaca bot token milik semua user lain.
+//     Sekarang: token pindah ke users/{uid}/private/settings yang HANYA
+//     bisa dibaca & ditulis pemiliknya — admin pun tidak bisa membacanya.
+//
+//  2. ESKALASI ROLE JADI ADMIN.
+//     Dulu: user bisa .set({isAdmin:true}, {merge:true}) ke dokumennya
+//     sendiri dan nav Admin langsung terbuka (cek hanya di frontend:
+//     currentProfile.isAdmin === true).
+//     Sekarang: field isAdmin TIDAK BISA diubah dari client sama sekali,
+//     bahkan oleh admin. Hanya bisa lewat Firebase Console / Admin SDK.
+//
+//  3. SEMUA EMAIL MEMBER TEREKSPOS.
+//     Dulu: koleksi users dibaca penuh oleh semua user hanya untuk
+//     menampilkan daftar member & jumlahnya.
+//     Sekarang: users/{uid} hanya untuk pemilik + admin. Daftar member
+//     publik pindah ke koleksi `members` yang isinya cuma nama + joinedAt.
+//
+//  4. VANDALISME DATA BERSAMA.
+//     Dulu: news_events bisa di-add/delete siapa pun yang login
+//     (deleteNewsEvent tidak punya pengecekan apa pun), content_research
+//     bisa dipublish siapa pun.
+//     Sekarang: keduanya tulis = admin saja, baca = member yang login.
+//
+//  5. AKUN YANG DINONAKTIFKAN MASIH BISA MENULIS.
+//     Dulu: cek `disabled` hanya di startSession()/profileUnsub di
+//     frontend — bisa dilewati dengan memanggil SDK langsung.
+//     Sekarang: isActive() mengecek flag disabled di server untuk semua
+//     operasi tulis.
+//
+// CATATAN KUOTA (penting, project Firebase Spark):
+//   setiap pemanggilan get() di dalam rules dihitung sebagai 1 document
+//   read. Karena itu isActive()/isAdmin() HANYA dipakai di jalur tulis dan
+//   di baca lintas-pengguna, TIDAK di jalur baca data milik sendiri.
+//   Lihat docs/LIMITATIONS.md.
+//
+// Deploy:  firebase deploy --only firestore:rules --project msfx-terminal-pro2
+// Uji   :  npm run test:rules   (Firestore emulator, lihat tests/rules/)
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- helpers
+    function signedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    // Admin HANYA dari field isAdmin di Firestore (server-side), bukan dari
+    // localStorage, bukan dari variabel JavaScript, bukan dari custom claim
+    // yang bisa belum ter-refresh. Dan isAdmin tidak bisa ditulis client.
+    // Catatan kuota: get() dengan PATH YANG SAMA di dalam satu request
+    // di-cache oleh Firestore, jadi dua pemanggilan userDoc() di bawah hanya
+    // dihitung 1 document read. exists() sengaja TIDAK dipakai karena itu
+    // akan menambah 1 read lagi — get() sudah mengembalikan null kalau
+    // dokumennya tidak ada.
+    function isAdmin() {
+      return signedIn()
+        && userDoc(request.auth.uid) != null
+        && userDoc(request.auth.uid).data.get('isAdmin', false) == true;
+    }
+
+    /* ROLE MEMBERSHIP (v2.2).
+       Sumber kebenaran role, berurut:
+         1. custom claim `role` pada ID token  (request.auth.token.role)
+         2. field users/{uid}.role
+         3. 'member'
+       Keduanya TIDAK BISA ditulis dari aplikasi oleh pengguna:
+       custom claim hanya bisa diset Admin SDK, dan field `role` ada di
+       daftar field terkunci pada match /users/{uid} di bawah. */
+    function claimRole() {
+      return request.auth != null ? request.auth.token.get('role', '') : '';
+    }
+
+    function docRole(uid) {
+      return userDoc(uid) != null ? userDoc(uid).data.get('role', '') : '';
+    }
+
+    function roleOf(uid) {
+      return claimRole() != '' ? claimRole()
+           : (docRole(uid) != '' ? docRole(uid)
+           : (isAdmin() ? 'admin' : 'member'));
+    }
+
+    function myRole() {
+      return signedIn() ? roleOf(request.auth.uid) : '';
+    }
+
+    function roleRank(r) {
+      return r == 'admin' ? 3 : r == 'vip' ? 2 : r == 'premium' ? 1 : r == 'disabled' ? -1 : 0;
+    }
+
+    /* Minimal role `need`. Dipakai kalau nanti ada koleksi khusus
+       premium/VIP. Saat ini belum ada koleksi berbayar — gating premium
+       terjadi di Netlify Function `entitlement` + endpoint data. Helper ini
+       disediakan supaya penambahan koleksi berbayar tidak perlu menulis
+       ulang logika role. */
+    function hasRole(need) {
+      return signedIn() && roleRank(myRole()) >= roleRank(need);
+    }
+
+    // Akun yang dinonaktifkan admin tidak boleh menulis apa pun lagi.
+    function isActive() {
+      return signedIn()
+        && userDoc(request.auth.uid) != null
+        && userDoc(request.auth.uid).data.get('disabled', false) != true;
+    }
+
+    // Field yang tidak boleh disentuh client pada dokumen users/{uid}.
+    function touches(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(fields);
+    }
+
+    function isStringMax(v, n) {
+      return v is string && v.size() > 0 && v.size() <= n;
+    }
+
+    // Timestamp epoch-millis yang masuk akal (±5 menit dari waktu server),
+    // supaya tidak ada yang menyuntik pesan/alert bertanggal masa depan
+    // agar selalu nangkring di atas daftar.
+    function freshMillis(v) {
+      return v is number
+        && v > request.time.toMillis() - 300000
+        && v < request.time.toMillis() + 300000;
+    }
+
+    // =========================================================================
+    // users/{uid} — profil akun
+    // Dipakai: handleRegister(), startSession(), profileUnsub,
+    //          renderAdminUsers(), handleToggleUserDisabled()
+    // =========================================================================
+    match /users/{uid} {
+
+      // Baca: pemilik, atau admin (halaman Admin → daftar user).
+      // Tidak ada akses "semua member" lagi — email tidak lagi terbuka.
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+
+      // Buat: hanya saat registrasi akun sendiri, dan WAJIB isAdmin:false +
+      // disabled:false. Jadi tidak ada cara mendaftar langsung sebagai admin.
+      /* Pendaftaran: role WAJIB 'member' (atau tidak diisi sama sekali).
+         Tidak ada jalan mendaftar langsung sebagai premium/vip/admin. */
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+             ['name', 'email', 'createdAt', 'isAdmin', 'disabled', 'role'])
+        && isStringMax(request.resource.data.name, 80)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.isAdmin == false
+        && request.resource.data.disabled == false
+        && request.resource.data.get('role', 'member') == 'member';
+
+      // Ubah oleh PEMILIK: hanya field profil biasa.
+      // isAdmin / disabled / disabledAt / disabledReason / disabledBy /
+      // createdAt / email TIDAK boleh disentuh.
+      // telegram* juga ditolak di sini — tempatnya di subcollection private.
+      allow update: if isOwner(uid)
+        && isActive()
+        && !touches([
+             'isAdmin', 'role', 'roleSetAt', 'roleSetBy',
+             'disabled', 'disabledAt', 'disabledReason',
+             'disabledBy', 'createdAt', 'email',
+             'telegramBotToken', 'telegramChatId', 'telegramEnabled'
+           ])
+        && (!('name' in request.resource.data) || isStringMax(request.resource.data.name, 80));
+
+      // Ubah oleh ADMIN: hanya untuk menonaktifkan/mengaktifkan akun.
+      // Admin TIDAK bisa mengangkat admin baru dari aplikasi (isAdmin
+      // dikunci), dan tidak bisa mengedit profil orang lain.
+      allow update: if isAdmin()
+        && isActive()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['disabled', 'disabledAt', 'disabledReason', 'disabledBy'])
+        && request.resource.data.disabled is bool;
+
+      /* Admin boleh MENGUBAH MEMBERSHIP pengguna lain (member/premium/vip).
+         Tiga batasan yang disengaja:
+           1. TIDAK boleh mengangkat ke 'admin' — itu hanya lewat Firebase
+              Console / Admin SDK, supaya satu akun admin yang diretas tidak
+              bisa mencetak admin baru.
+           2. TIDAK boleh mengubah role DIRINYA SENDIRI — mencegah admin
+              menurunkan/menaikkan dirinya tanpa jejak di luar aplikasi.
+           3. Hanya field role + jejak audit yang boleh berubah. */
+      allow update: if isAdmin()
+        && isActive()
+        && uid != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['role', 'roleSetAt', 'roleSetBy'])
+        && request.resource.data.role in ['member', 'premium', 'vip']
+        && request.resource.data.roleSetBy == request.auth.uid;
+
+      // Dokumen akun tidak pernah dihapus dari aplikasi (jejak audit).
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // users/{uid}/private/{docId} — RAHASIA MILIK USER
+      // Dipakai: handleSaveTelegramSettings(), sendTelegramNotification()
+      // Bot token Telegram ada di sini. Admin SENGAJA tidak diberi akses.
+      // -----------------------------------------------------------------------
+      match /private/{docId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      // -----------------------------------------------------------------------
+      // users/{uid}/journal/{tradeId} — Trading Journal
+      // Dipakai: journalCol(), handleAddTrade(), journalUnsub
+      // -----------------------------------------------------------------------
+      match /journal/{tradeId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isActive()
+          && request.resource.data.keys().size() <= 40;
+        allow delete: if isOwner(uid);
+      }
+
+      // -----------------------------------------------------------------------
+      // users/{uid}/portfolio/main — saldo & posisi terbuka
+      // users/{uid}/alerts/main    — daftar price alert
+      // Dipakai: portfolioDoc(), alertsDoc(), savePortfolio(), savePriceAlerts()
+      // -----------------------------------------------------------------------
+      match /portfolio/{docId} {
+        allow read: if isOwner(uid);
+        allow write: if isOwner(uid) && isActive();
+      }
+
+      match /alerts/{docId} {
+        allow read: if isOwner(uid);
+        allow write: if isOwner(uid) && isActive();
+      }
+
+      // Subcollection lain yang belum didefinisikan: tolak (default deny).
+      match /{other=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // =========================================================================
+    // members/{uid} — direktori member PUBLIK (hanya nama)
+    // Dipakai: renderCommunity() → daftar member & jumlah member.
+    // Sengaja dipisah dari users/{uid} supaya email & status admin tidak
+    // ikut terbaca semua orang hanya untuk menampilkan nama.
+    // =========================================================================
+    match /members/{uid} {
+      allow get, list: if signedIn();
+
+      allow create, update: if isOwner(uid)
+        && isActive()
+        && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+        && isStringMax(request.resource.data.name, 80);
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // community_chat/{msgId} — chat komunitas bersama
+    // Dipakai: handleSendChat(), chatUnsub (limitToLast 200)
+    // =========================================================================
+    match /community_chat/{msgId} {
+      allow get, list: if signedIn();
+
+      allow create: if signedIn()
+        && isActive()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'time'])
+        && request.resource.data.uid == request.auth.uid   // tidak bisa menyamar
+        && isStringMax(request.resource.data.text, 2000)
+        && isStringMax(request.resource.data.name, 80)
+        && freshMillis(request.resource.data.time);
+
+      // Pesan tidak bisa diedit (riwayat chat harus utuh).
+      allow update: if false;
+
+      // Hapus: penulisnya sendiri, atau admin (moderasi).
+      allow delete: if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // =========================================================================
+    // news_events/{eventId} — countdown event makro bersama (CPI/NFP/FOMC)
+    // Dipakai: handleAddNewsEvent(), deleteNewsEvent(), newsEventsUnsub
+    // Dulu: siapa pun yang login bisa menambah DAN menghapus event orang lain.
+    // =========================================================================
+    match /news_events/{eventId} {
+      allow get, list: if signedIn();
+
+      allow create: if isAdmin()
+        && isActive()
+        && request.resource.data.keys().hasOnly(
+             ['title', 'time', 'impact', 'createdBy', 'createdAt'])
+        && isStringMax(request.resource.data.title, 160)
+        && request.resource.data.time is number
+        && request.resource.data.impact in ['high', 'medium', 'low']
+        && request.resource.data.createdBy == request.auth.uid;
+
+      allow update, delete: if isAdmin() && isActive();
+    }
+
+    // =========================================================================
+    // content_research/{docId} — CMS Research Desk (editorial manual Founder)
+    // Dipakai: fetchCmsResearch() (where published==true, orderBy publishedAt),
+    //          publishCmsResearch()
+    // =========================================================================
+    match /content_research/{docId} {
+      // Member hanya boleh membaca yang sudah dipublikasikan.
+      // Catatan: query frontend SUDAH memakai where('published','==',true),
+      // jadi rule ini lolos. Query tanpa filter itu akan ditolak — itu
+      // memang yang diinginkan (draft tidak bocor).
+      allow get: if signedIn() && resource.data.get('published', false) == true;
+      allow list: if signedIn()
+        && request.query.limit <= 50
+        && resource.data.get('published', false) == true;
+
+      // Admin bisa membaca semuanya termasuk draft.
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isActive()
+        && request.resource.data.createdBy == request.auth.uid
+        && isStringMax(request.resource.data.title, 200)
+        && request.resource.data.published is bool
+        && request.resource.data.publishedAt is number;
+
+      allow update, delete: if isAdmin() && isActive();
+    }
+
+    // =========================================================================
+    // DEFAULT DENY — koleksi apa pun yang belum didefinisikan di atas.
+    // Tidak ada `allow read, write: if request.auth != null` global.
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

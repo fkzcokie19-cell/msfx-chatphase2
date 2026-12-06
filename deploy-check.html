@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MSFX Deploy Check</title>
+<style>
+  :root{--bg:#0b1220;--card:#121c31;--tx:#e6edf7;--mut:#93a4c3;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b;--line:#243252}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;padding:16px}
+  main{max-width:720px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px}
+  p.sub{color:var(--mut);margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px}
+  .row{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+  .row b{word-break:break-all}
+  .pill{flex:none;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;color:#06101f}
+  .ok{background:var(--ok)}.bad{background:var(--bad)}.warn{background:var(--warn)}.na{background:#64748b;color:#fff}
+  small{display:block;color:var(--mut);margin-top:4px;word-break:break-word}
+  #verdict{border-color:#3b82f6}
+  button{padding:10px 18px;border:0;border-radius:10px;background:#3b82f6;color:#fff;font-size:15px;cursor:pointer}
+  code{background:#0b1426;padding:1px 6px;border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>MSFX Deploy Check</h1>
+  <p class="sub">Memeriksa dari browser Anda apa yang benar-benar terbit di Netlify. Tidak mengirim login, token, atau data apa pun; hanya permintaan GET tanpa autentikasi.</p>
+  <p><button id="go" type="button">Periksa ulang</button></p>
+  <div id="verdict" class="card">Memeriksa…</div>
+  <div id="out"></div>
+  <p class="sub">Cara membaca: <code>404</code> = fungsi TIDAK terbit. <code>401/405/400/503</code> = fungsi terbit dan berjalan (penolakan itu normal karena tidak ada login). <code>500/502</code> = terbit tetapi gagal dimuat; isi pesan ditampilkan.</p>
+</main>
+<script>
+(function () {
+  var FN = ["news", "ai", "push", "points", "recruit", "turn", "game", "store"];   // news-tick (terjadwal) sengaja TIDAK dipanggil agar tidak menjalankan tugasnya
+  var out = document.getElementById("out"), verdict = document.getElementById("verdict");
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function line(name, cls, label, note) { var d = document.createElement("div"); d.className = "card"; d.innerHTML = '<div class="row"><b>' + esc(name) + '</b><span class="pill ' + cls + '">' + esc(label) + '</span></div>' + (note ? "<small>" + esc(note) + "</small>" : ""); out.appendChild(d); }
+  function get(url) {
+    return fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "_=" + Date.now(), { method: "GET", cache: "no-store", headers: { Accept: "application/json,text/plain,*/*" } })
+      .then(function (r) { return r.text().then(function (t) { return { s: r.status, t: t.slice(0, 20000) }; }); })
+      .catch(function (e) { return { s: 0, t: String(e && e.message || e) }; });
+  }
+  function post(url, obj) {   // probe konfigurasi: POST TANPA token/Authorization; tidak membaca atau menulis data apa pun
+    return fetch(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) })
+      .then(function (r) { return r.text().then(function (t) { return { s: r.status, t: t.slice(0, 2000) }; }); })
+      .catch(function (e) { return { s: 0, t: String(e && e.message || e) }; });
+  }
+  function classify(r) {
+    if (r.s === 0) return { c: "bad", l: "TIDAK TERJANGKAU", k: "unreachable", n: r.t };
+    if (r.s === 404) return { c: "bad", l: "404 TIDAK TERBIT", k: "missing", n: "Netlify tidak menemukan fungsi ini pada deploy aktif." };
+    if (r.s >= 500) { var m = /Cannot find module[^"\\]{0,120}|ImportModuleError|Runtime\.[A-Za-z]+|SyntaxError[^"\\]{0,80}/.exec(r.t); return { c: "warn", l: r.s + " GAGAL DIMUAT", k: "broken", n: (m ? m[0] : r.t.slice(0, 160)) }; }
+    return { c: "ok", l: r.s + " TERBIT", k: "ok", n: r.t.slice(0, 100) };
+  }
+  function run() {
+    out.innerHTML = ""; verdict.textContent = "Memeriksa…";
+    var res = {}, jobs = [];
+    jobs.push(get("version.json").then(function (r) {
+      var v = null; try { v = JSON.parse(r.t); } catch (e) {}
+      if (r.s === 200 && v && v.version) line("version.json", "ok", v.version, "Deploy aktif berisi " + (v.name || v.version) + ". Jika bukan versi yang baru kamu unggah, yang tayang masih versi lama atau cache.");
+      else line("version.json", "bad", r.s ? String(r.s) : "ERR", "Tidak ditemukan: deploy aktif bukan versi terbaru yang kamu unggah (atau file tidak ikut ter-upload).");
+      res.version = v && v.version;
+    }));
+    jobs.push(get("index.html").then(function (r) {
+      line("index.html", r.s === 200 ? "ok" : "bad", String(r.s || "ERR"), r.s === 200 ? "Halaman utama dapat diambil." : r.t);
+    }));
+    jobs.push(get("game/gc-loader.js").then(function (r) { line("game/gc-loader.js (Game Center)", r.s === 200 ? "ok" : "bad", String(r.s || "ERR"), r.s === 200 ? "File statis folder game/ ikut terbit." : "Folder game/ tidak terbit."); }));
+    // v45-v47 (MSFX Store 2.0, Stage 2-4): file modul Store (lazy) harus ikut terbit
+    ["store/st-loader.js", "store/st.js", "store/st.css", "store/st-api.js", "store/st-util.js", "store/st-admin.js", "store/st-cart.js", "store/st-orders.js", "store/st-img.js", "store/st-pay.js", "store/st-payadm.js", "store/st-setup.js"].forEach(function (f) { jobs.push(get(f).then(function (r) { line(f + " (Store)", r.s === 200 ? "ok" : "bad", String(r.s || "ERR"), r.s === 200 ? "File statis folder store/ ikut terbit." : "Folder store/ tidak terbit: tab Store akan gagal dimuat."); })); });
+    FN.forEach(function (n) { jobs.push(get(".netlify/functions/" + n).then(function (r) { var c = classify(r); res[n] = c.k; line("/.netlify/functions/" + n, c.c, c.l, c.n); })); });
+    // v43: konfigurasi backend Game Center (tanpa token -> 401 bila fungsi aktif & terkonfigurasi)
+    jobs.push(post(".netlify/functions/game", { action: "progress" }).then(function (r) {
+      var j = null; try { j = JSON.parse(r.t); } catch (e) {}
+      var code = j && j.code ? j.code : "";
+      if (r.s === 404 || r.s === 0) return;   // sudah dilaporkan pada baris fungsi di atas
+      if (r.s === 401) line("game: konfigurasi", "ok", "AKTIF", "Backend Game Center aktif dan menolak permintaan tanpa login (sesuai rancangan). Mode Resmi dapat ditawarkan ke member.");
+      else if (r.s === 503 && code === "not_configured") line("game: konfigurasi", "warn", "BELUM DIKONFIGURASI", "FIREBASE_SERVICE_ACCOUNT (dan rahasia sesi) belum terbaca di fungsi game. Mode Resmi tidak akan tersedia; Mode Latihan tetap berjalan.");
+      else if (r.s === 503 && code === "disabled") line("game: konfigurasi", "warn", "DINONAKTIFKAN", "Saklar GC_OFFICIAL sedang mati: Mode Resmi sengaja ditutup; Mode Latihan tetap berjalan.");
+      else line("game: konfigurasi", "warn", String(r.s), "Respons tak terduga dari fungsi game: " + r.t.slice(0, 120));
+    }));
+    // v45: backend Store (tanpa token -> 401 bila fungsi aktif & terkonfigurasi). Saklar STORE_V2 hanya terlihat setelah login, jadi TIDAK dapat diperiksa dari sini.
+    jobs.push(post(".netlify/functions/store", { action: "config" }).then(function (r) {
+      var j = null; try { j = JSON.parse(r.t); } catch (e) {}
+      var code = j && j.code ? j.code : "";
+      if (r.s === 404 || r.s === 0) return;   // sudah dilaporkan pada baris fungsi di atas
+      if (r.s === 401) line("store: konfigurasi", "ok", "AKTIF", "Backend Store aktif dan menolak permintaan tanpa login (sesuai rancangan). Apakah Store dibuka untuk member ditentukan saklar STORE_V2 (default MATI; admin selalu bisa pratinjau).");
+      else if (r.s === 503 && code === "not_configured") line("store: konfigurasi", "warn", "BELUM DIKONFIGURASI", "FIREBASE_SERVICE_ACCOUNT belum terbaca di fungsi store. Tab Store tidak akan memuat katalog.");
+      else line("store: konfigurasi", "warn", String(r.s), "Respons tak terduga dari fungsi store: " + r.t.slice(0, 120));
+    }));
+    // v43: kode server (termasuk kunci jawaban kuis resmi) TIDAK boleh tersaji sebagai file statis -> netlify.toml mengalihkan /netlify/* ke 404
+    jobs.push(get("netlify/lib/gc-quiz-bank.js").then(function (r) {
+      var leak = r.s === 200 && /module\.exports|require\(|exports\./.test(r.t);
+      if (leak) line("Pelindung kode server (/netlify/…)", "bad", "TERBUKA", "BAHAYA: kode server dan kunci jawaban kuis resmi dapat diunduh publik. Pastikan netlify.toml (blok redirect /netlify/*) ikut ter-deploy, lalu deploy ulang. Selama ini belum beres, jangan umumkan Mode Resmi Kuis.");
+      else if (r.s === 404) line("Pelindung kode server (/netlify/…)", "ok", "404 TERTUTUP", "File kode server tidak tersaji ke publik (kunci jawaban kuis aman dari unduhan langsung).");
+      else line("Pelindung kode server (/netlify/…)", "warn", String(r.s || "ERR"), "Status tak terduga. Pastikan /netlify/lib/gc-quiz-bank.js menghasilkan 404 sebelum Mode Resmi dibuka.");
+    }));
+    Promise.all(jobs).then(function () {
+      var miss = FN.filter(function (n) { return res[n] === "missing"; }), broken = FN.filter(function (n) { return res[n] === "broken"; }), unr = FN.filter(function (n) { return res[n] === "unreachable"; });
+      var msg;
+      if (unr.length === FN.length) msg = "Tidak ada fungsi yang terjangkau dari browser ini. Periksa koneksi, lalu ulangi.";
+      else if (miss.length === FN.length) msg = "SEMUA fungsi (" + FN.join(", ") + ") tidak terbit. Ini masalah CARA DEPLOY, bukan kode room: Netlify tidak membangun folder netlify/functions pada deploy ini. Deploy ulang lewat Git atau Netlify CLI (lihat DEPLOY-v41-NETLIFY.md).";
+      else if (miss.length || broken.length) msg = "Sebagian fungsi bermasalah: " + miss.concat(broken).join(", ") + ". Jika yang bermasalah hanya news/recruit (yang memakai ../lib), penyebabnya pemaketan modul netlify/lib. Kirim hasil halaman ini ke pengembang.";
+      else msg = "Semua fungsi terbit dan berjalan. Jika room masih belum muncul, login sebagai Founder lalu buka alamat situs dengan tambahan ?aipdiag=1 untuk melihat penyebab di sisi login/role.";
+      verdict.textContent = msg;
+    });
+  }
+  document.getElementById("go").onclick = run; run();
+})();
+</script>
+</body>
+</html>

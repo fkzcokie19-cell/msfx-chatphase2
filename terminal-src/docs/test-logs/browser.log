@@ -1,0 +1,57 @@
+
+1. BOOT & ERROR FATAL
+  ✓ tidak ada uncaught error saat halaman dimuat
+  ✓ fungsi inti terdefinisi (script tidak berhenti di tengah)
+  ✓ layar login tampil sebelum autentikasi
+
+2. LOGIN & APP SHELL
+  ✓ login berhasil dan app shell muncul
+  ✓ nav Admin tersembunyi untuk user biasa
+  ✓ token Telegram disimpan ke users/{uid}/private/settings
+
+2b. GATING ROLE / PREMIUM (temuan audit: isPremiumUser()===true)
+  ✓ MEMBER: entitlement terbaca dari server, bukan diputuskan browser
+  ✓ MEMBER: panel AI Auto Signal terkunci DAN isinya tidak ada di DOM
+  ✓ MEMBER: kartu Status Akun menampilkan Member, bukan "Full Access"
+  ✓ PREMIUM: sesi terpisah membuka AI Auto Signal
+  ✓ FAIL CLOSED: entitlement gagal → semua fitur berbayar tertutup
+
+3. NAVIGASI SEMUA HALAMAN
+  ✓ sidebar punya 27 halaman
+  ✓ semua halaman terbuka tanpa exception baru
+
+4. WAR ROOM — BUYER vs SELLER BATTLE
+  ✓ canvas battle ada dan punya ukuran nyata
+  ✓ canvas benar-benar menggambar piksel (bukan kosong)
+  ✓ status jujur: INSUFFICIENT DATA saat sampel harga belum cukup
+  ✓ pressure yang dihitung konsisten dengan metrik timeframe
+  ✓ animasi berjalan saat panel terlihat
+  ✓ tombol Animasi: OFF menghentikan loop (hemat CPU)
+  ✓ animasi berhenti saat pindah ke halaman lain
+  ✓ reduced-motion dihormati (sesi terpisah)
+
+5. KONTRAK FUNCTION & LABEL STATUS DATA
+  ✓ frontend memanggil function (bukan provider langsung)
+  ✓ data makro live terbaca dari intelfeed (CPI/NFP/target rate)
+  ✓ FedWatch: probabilitas NOT AVAILABLE, 2029/2030 dinyatakan belum dipublikasikan
+  ✓ MODE nokey: UI menyatakan NOT CONFIGURED, tidak menampilkan angka palsu
+
+5b. KEJUJURAN LABEL STATUS DATA
+  ✓ badge TIDAK menulis LIVE sebelum ada pembacaan harga yang berhasil
+  ✓ status berubah DELAYED lalu STALE sesuai umur data
+  ✓ tidak ada modul yang menampilkan status SIMULATED / data dummy
+
+6. KEAMANAN — KEBOCORAN SECRET & HOST LAMA
+  ✓ tidak ada API key provider di HTML yang dikirim ke browser
+  ✓ tidak ada request ke finnhub.io / allorigins.win dari browser
+  ✓ request keluar hanya ke host yang memang diizinkan
+
+7. RESPONSIF (iPhone 390x844)
+  ✓ tidak ada overflow horizontal di lebar ponsel
+
+8. CONSOLE
+  ✓ tidak ada console.error selain kegagalan jaringan yang diharapkan
+
+====================================================================
+UJI BROWSER (Chromium headless) — 33 lulus, 0 gagal
+====================================================================

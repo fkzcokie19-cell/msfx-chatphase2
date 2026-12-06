@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>MSFX Probe Perangkat (STAGING)</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));background:#0b0b0e;color:#ece9df;font:15px/1.5 -apple-system,system-ui,Roboto,sans-serif}
+h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;color:#e6b93a}
+p,small{color:#b7b3a6}pre{white-space:pre-wrap;word-break:break-word;background:#15151a;border:1px solid #2a2a31;border-radius:12px;padding:10px;font-size:12.5px;margin:8px 0}
+button,label.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 16px;border-radius:12px;border:1px solid #e6b93a;background:#1b1810;color:#f3d77c;font:600 15px system-ui;margin:4px 6px 4px 0}
+.ok{color:#7fd48b}.bad{color:#ff8a80}.warn{color:#ffd166}img{max-width:100%;border-radius:10px;border:1px solid #2a2a31}
+#pad{position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+</style>
+</head>
+<body>
+<div id="pad"></div>
+<h1>MSFX Probe Perangkat</h1>
+<p>Halaman uji untuk <b>staging</b>: membuktikan perilaku peramban/WebView perangkat NYATA (iPhone Safari, WebView aplikasi iOS/APK, Android Chrome). Tidak mengirim data apa pun selain satu permintaan tanpa login ke fungsi Store (harus dijawab 401). Tidak menyimpan gambar.</p>
+<button id="run" type="button">1. Jalankan pemeriksaan otomatis</button>
+<label class="btn" for="f">2. Pilih foto / tangkapan layar</label><input id="f" type="file" accept="image/*" hidden>
+<button id="copy" type="button">3. Salin hasil</button>
+<h2>Hasil</h2><pre id="out">Belum dijalankan.</pre>
+<h2>Gambar hasil olahan</h2><div id="prev"><small>Belum ada.</small></div>
+<script>
+(function () {
+  "use strict";
+  var R = { versi: "device-probe-1", waktu: new Date().toISOString(), cek: {}, gambar: [] }, out = document.getElementById("out");
+  function put(k, v, st) { R.cek[k] = { nilai: v, status: st || "info" }; render(); }
+  function render() { out.textContent = JSON.stringify(R, null, 1); }
+  function t(f) { try { return f(); } catch (e) { return "GALAT " + (e && e.name) + ": " + (e && e.message); } }
+  function env() {
+    put("userAgent", navigator.userAgent); put("platform", t(function () { return navigator.platform; }));
+    put("layar", screen.width + "x" + screen.height + " @DPR " + devicePixelRatio + "; jendela " + innerWidth + "x" + innerHeight + (window.visualViewport ? "; visualViewport " + Math.round(visualViewport.width) + "x" + Math.round(visualViewport.height) : ""));
+    var cs = getComputedStyle(document.getElementById("pad"));
+    put("safeArea(atas,kanan,bawah,kiri)", [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join(" / "));
+    put("sentuh", "maxTouchPoints=" + navigator.maxTouchPoints + "; pointer:coarse=" + matchMedia("(pointer:coarse)").matches);
+    put("mode", "standalone=" + (matchMedia("(display-mode:standalone)").matches || navigator.standalone === true));
+    put("localStorage", t(function () { localStorage.setItem("__p", "1"); var v = localStorage.getItem("__p"); localStorage.removeItem("__p"); return v === "1" ? "OK" : "TIDAK"; }), "info");
+    put("API", ["createImageBitmap", "OffscreenCanvas", "Notification", "serviceWorker", "PushManager", "fetch", "FileReader"].map(function (n) { return n + "=" + (n in window || (n === "serviceWorker" && "serviceWorker" in navigator)); }).join(", "));
+    put("canvas.toBlob(jpeg)", t(function () { var c = document.createElement("canvas"); c.width = c.height = 8; return typeof c.toBlob === "function" ? "ada" : "TIDAK ADA"; }));
+  }
+  function net() {
+    return fetch("/.netlify/functions/store", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "config" }) })
+      .then(function (r) { return r.text().then(function (x) { var c = ""; try { c = JSON.parse(x).code || ""; } catch (e) {} put("fungsi Store tanpa login", "HTTP " + r.status + " " + c, r.status === 401 ? "ok" : "periksa"); }); })
+      .catch(function (e) { put("fungsi Store tanpa login", "GALAT jaringan: " + (e && e.message), "bad"); })
+      .then(function () { return fetch("/version.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) { put("version.json", JSON.stringify(j).slice(0, 120)); }).catch(function (e) { put("version.json", "GALAT " + (e && e.message), "bad"); }); });
+  }
+  function sniff(u8) {
+    if (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return "jpeg";
+    if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) return "png";
+    if (u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 && u8[8] === 0x57 && u8[9] === 0x45) return "webp";
+    var s = String.fromCharCode.apply(null, u8.slice(4, 12)); if (/^ftyp(heic|heix|hevc|mif1|msf1)/.test(s)) return "HEIC/HEIF (APLIKASI MENOLAK FORMAT INI)";
+    return "tidak dikenal";
+  }
+  function decode(file) {
+    if (typeof createImageBitmap === "function") return createImageBitmap(file, { imageOrientation: "from-image" }).catch(function () { return createImageBitmap(file); });
+    return new Promise(function (ok, no) { var u = URL.createObjectURL(file), i = new Image(); i.onload = function () { URL.revokeObjectURL(u); ok(i); }; i.onerror = function () { URL.revokeObjectURL(u); no(new Error("Image gagal")); }; i.src = u; });
+  }
+  function toBlob(cv, q) { return new Promise(function (r) { try { cv.toBlob(function (b) { r(b); }, "image/jpeg", q); } catch (e) { r(null); } }); }
+  async function onFile(file) {
+    if (!file) return; var rec = { nama: file.name, tipeBrowser: file.type, ukuranKB: Math.round(file.size / 1024) }, t0 = performance.now();
+    try {
+      var head = new Uint8Array(await file.slice(0, 16).arrayBuffer()); rec.isi = sniff(head);
+      var src = await decode(file), sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight; rec.asal = sw + "x" + sh; rec.megapiksel = Math.round(sw * sh / 1e5) / 10;
+      var k = Math.min(1, 1600 / Math.max(sw, sh)), blob = null, q = [0.84, 0.74, 0.64, 0.54, 0.44], used = null;
+      for (var round = 0; round < 4 && !blob; round++) {
+        var w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k)), cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+        var g = cv.getContext("2d"); if (!g) throw new Error("canvas 2d tidak tersedia"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(src, 0, 0, w, h);
+        for (var i = 0; i < q.length; i++) { var b = await toBlob(cv, q[i]); if (!b) throw new Error("toBlob mengembalikan null"); if (b.type !== "image/jpeg") throw new Error("tipe hasil " + b.type + " (bukan image/jpeg)"); if (b.size <= 400 * 1024) { blob = { b: b, w: w, h: h }; used = q[i]; break; } }
+        k *= 0.8;
+      }
+      if (!blob) throw new Error("tetap > 400 KB setelah dikompres");
+      var u8 = new Uint8Array(await blob.b.arrayBuffer()); rec.hasil = blob.w + "x" + blob.h + ", " + Math.round(blob.b.size / 1024) + " KB, kualitas " + used + ", " + Math.round(performance.now() - t0) + " ms";
+      rec.jpegUtuh = (u8[0] === 0xff && u8[1] === 0xd8 && u8[u8.length - 2] === 0xff && u8[u8.length - 1] === 0xd9); rec.status = rec.jpegUtuh ? "OK" : "JPEG TIDAK UTUH";
+      var im = document.createElement("img"); im.alt = "hasil"; im.src = URL.createObjectURL(blob.b); var p = document.getElementById("prev"); p.textContent = ""; p.appendChild(im);
+    } catch (e) { rec.status = "GAGAL"; rec.galat = (e && e.name) + ": " + (e && e.message); }
+    R.gambar.push(rec); render();
+  }
+  document.getElementById("run").onclick = function () { env(); net(); };
+  document.getElementById("f").onchange = function (e) { onFile(e.target.files && e.target.files[0]); e.target.value = ""; };
+  document.getElementById("copy").onclick = function () {
+    var txt = JSON.stringify(R, null, 1);
+    function fb() { var ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove(); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(fb); else fb();
+    this.textContent = "Tersalin (atau pilih teks di kotak hasil)";
+  };
+  env();
+})();
+</script>
+</body>
+</html>

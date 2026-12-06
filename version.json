@@ -1,0 +1,1 @@
+{"version": "v48", "name": "MSFX-v48-CHAT-UX-V1", "base": "v47.1 (+ v48 Chat UX V1: tampilan Liquid Glass, banner sematan, mention @ berbasis UID, composer baru, pratinjau voice note; semua fitur baru berisiko menunggu Rules usulan)", "note": "Penanda versi untuk memastikan deploy produksi bukan versi lama. Tidak berisi rahasia.", "build": "20261030-130403"}

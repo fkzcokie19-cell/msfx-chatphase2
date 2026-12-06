@@ -1,0 +1,831 @@
+// MSFX Firestore Rules v50 (USULAN — BELUM DI-DEPLOY; butuh persetujuan Founder) = v49 + tingkatan role baru:
+//   MEMBER dibatasi ke room dasar ('umum','profit'); PREMIUM/PRIVATE/VIP/PRIORITY boleh SEMUA room (premiumPlus()).
+//   ADMIN & FOUNDER bisa memberikan keempat tingkat baru itu. Aturan lain TIDAK diubah.
+// v48 = v44 + 2 perubahan HANYA pada match /rooms/{room}/messages/{id}:
+//   (1) MENTION BERBASIS UID: field opsional `mentions` (daftar UID, 1–5, unik, bukan diri sendiri, setiap UID = akun aktif) + `mnames` (nama tampilan paralel, harus sama dengan nama profil saat ini, 1–30 huruf).
+//       Tanpa field ini pesan lama/biasa berlaku seperti sebelumnya. Klien v48 otomatis kembali ke mention gaya lama bila Rules ini belum dipasang.
+//   (2) SEMATKAN PESAN (pinned) hanya FOUNDER/ADMIN (admin()), bukan MODERATOR lagi. PERHATIAN: ini MENCABUT hak sematkan yang sekarang dimiliki MODERATOR (staff()). Keputusan Founder.
+// Semua aturan lain identik dengan v44. Ditandai komentar "v48".
+// MSFX Firestore Rules v44 = v43 TANPA perubahan aturan (USULAN, belum di-deploy). Tahap 5 TIDAK menambah koleksi: klaim hadiah misi/achievement memakai gcProgress + gcXpLedger yang sudah ada di blok "v43" (paling bawah), dan semua tulis tetap hanya lewat backend (netlify/functions/game.js, service account). Hanya baris header ini yang berbeda dari v43; blok gc* dan seluruh aturan lain identik. Riwayat: v43 = v37 + MSFX GAME CENTER Tahap 4 (koleksi gc*). Klien tidak bisa menulis skor resmi, XP, ledger, hasil terverifikasi, atau papan peringkat.
+// MSFX Firestore Rules v37 (GABUNGAN) = v36 (poin berbasis lot: monthlyScores, xmLinks, tradeBatches, tradeRows, volumeAccum) + v31 Recruitment (koleksi rec*). Aturan lain TIDAK diubah.
+// MSFX Firestore Rules v31 = v30 + Recruitment "JOIN OUR TEAM" (koleksi rec*; blok "v31"). Aturan lain TIDAK diubah. SEMUA tulis ke rec* hanya lewat backend (netlify/functions/recruit.js, service account); klien hanya membaca: lowongan & konfigurasi (publik), selebihnya admin FOUNDER/ADMIN.
+// MSFX Firestore Rules v30 = v29 + AI News Predictor (appConfig/newsCache/newsSnapshots/newsHistory/newsEvals; blok "v30"). Aturan lain TIDAK diubah.
+// MSFX Firestore Rules v29 (GABUNGAN) = v28 Event Engine (tcEvents, tcEntries, tcProofs, tcXmIds, tcAudit) + v28 Competition Engine (compScores, adminAudit, COMPLETED hanya via backend). Aturan lain TIDAK diubah.
+// MSFX Firestore Rules v28 = v27 + Event Engine "MSFX Treasure Circle Official" (6 koleksi baru: tcEvents, tcEvents/{eid}/winners, tcEntries, tcProofs, tcXmIds, tcAudit; blok "v28"). Aturan lain TIDAK diubah (termasuk koleksi event v25).
+// MSFX Firestore Rules v27 = v26 (Weekly Competition + Points + Store, blok "v26") + room "profit" (blok validRoom/noCall). Gabungan paket v30.1 + Competition + PROFIT-ROOM + AI.
+// MSFX Firestore Rules v26 = v25 + Weekly Competition, MSFX Points (wallet/ledger), MSFX Store (7 koleksi baru, blok "v26"). Aturan lain TIDAK diubah.
+// MSFX Firestore Rules v26 = v25 + room baru 'profit' (Pamer Profit Member MSFX). Perubahan v26 HANYA: validRoom() + noCall() (tanpa voice/video call). Member boleh kirim teks + foto JPEG (aturan pesan room yang sudah ada); tidak ada tag, voice note, atau hak staf khusus. Aturan lain TIDAK diubah.
+// MSFX Firestore Rules v25 = v24 + Event "MSFX Trade Circle × XM Refer a Friend" (4 koleksi baru). v24 = v23 + wallpaper chat. v23 = v22 + 4 room baru + tag result/testimonial. Aturan lain TIDAK diubah.
+// Perubahan v25 HANYA: blok "v25: event referral" (fungsi evOpen()/evCfgOk()/emailOk() + match /events, /xmReferral, /xmReferralProofs, /xmIds). Email, XM Account ID, dan bukti deposit hanya bisa dibaca pemilik + admin (FOUNDER/ADMIN).
+// MSFX Firestore Rules v24 = v23 + preferensi wallpaper chat (koleksi baru wallpapers/{uid}/prefs/{key}, hanya pemilik). v23 = v22 + 4 room baru + tag result/testimonial. Aturan lain TIDAK diubah.
+// Perubahan v24 HANYA: blok "v24: wallpaper" di bawah (fungsi wpOk() + match /wallpapers/{uid}/prefs/{key}).
+// MSFX Firestore Rules v23 = v22 + 4 room baru (research, calendar, brief, yinyang) + tag 'result'/'testimonial' khusus room setup. v22 = v21 + Forward pesan pribadi (field `fwd` pada pesan, diverifikasi server). v21 = v20 + role VIP & pembatasan pengangkatan role. v20 = v19 + izin audio voice note di chat pribadi (fileMime). v19 = v18 + Stories. Aturan lain (rooms, setups, calls, notifications, push, pesan pribadi, stories) tidak diubah.
+// Perubahan v23 HANYA di: validRoom(), staffRoom(), noCall() (baru), 2 aturan /calls (hanya mengganti `room != 'announcement'` -> `!noCall(room)`), dan aturan create /rooms/{room}/messages (field `tag`). Diberi tanda "v23".
+// Perubahan v22 HANYA di: fungsi fwdOk() + `match /conversations/{cid}/messages/{mid}` → allow create (diberi tanda "v22"). Aturan lain tidak diubah.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function ok() { return signedIn() && request.auth.token.email_verified == true; }
+    function role() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role; }
+    function staff() { return ok() && role() in ['FOUNDER', 'ADMIN', 'MODERATOR']; }
+    function admin() { return ok() && role() in ['FOUNDER', 'ADMIN']; }
+    function analyst() { return ok() && role() in ['FOUNDER', 'ADMIN', 'ANALYST']; }
+    function validRoom(r) { return r in ['general','umum','gold','forex','fundamental','setup','announcement','journal','astro','lunar','research','calendar','brief','yinyang','profit']; }   // v23: + research, calendar, brief, yinyang · v26: + profit · v49: + umum (Diskusi Umum). Room 'general' DIRENAME jadi "Diskusi Eksklusif" di UI — id-nya sengaja TIDAK diubah agar seluruh riwayat pesan, tautan ?room=general, dan notifikasi lama tetap sah. CATATAN: room baru WAJIB ditambahkan di sini juga — kalau hanya ditambahkan di ROOMS pada index.html, room-nya tampil tetapi SETIAP pesan ditolak Rules tanpa pesan yang menjelaskan sebabnya.
+    function staffRoom(r) { return r in ['journal','astro','lunar','calendar','brief','yinyang']; }   // hanya FOUNDER/ADMIN/MODERATOR yang boleh posting (v23: + calendar, brief, yinyang)
+    // v49: `umum` ikut daftar ini — ia room publik yang tautannya disebar ke
+    // luar komunitas, jadi panggilan suara/video di dalamnya terbuka untuk
+    // orang asing dan sulit dimoderasi. Catatan suara (voice note) TETAP boleh
+    // di sana; yang ditutup hanya panggilan. Kalau nanti dirasa perlu, cukup
+    // keluarkan 'umum' dari daftar ini.
+    function noCall(r) { return r in ['announcement','research','calendar','brief','yinyang','profit','umum']; }   // v23: room tanpa voice/video call (perilaku room lama tidak berubah)
+
+    // v48: validasi mention UID. Satu get() per UID (let) => maks 5 dokumen profil + 1-2 pembacaan peran (staff()) per pesan, di bawah batas 10 akses dokumen per permintaan.
+    function mentItemOk(d, i) {
+      let p = get(/databases/$(database)/documents/profiles/$(d.mentions[i])).data;
+      return d.mentions[i] is string && d.mentions[i].matches('[A-Za-z0-9]{20,40}')
+        && d.mnames[i] is string && d.mnames[i].size() >= 1 && d.mnames[i].size() <= 30
+        && p.status == 'active' && d.mnames[i] == p.name;
+    }
+    function mentOk(d) {
+      return (!('mentions' in d) && !('mnames' in d))
+        || ('mentions' in d && 'mnames' in d && d.mentions is list && d.mnames is list
+            && d.mentions.size() >= 1 && d.mentions.size() <= 5 && d.mnames.size() == d.mentions.size()
+            && d.mentions.toSet().size() == d.mentions.size() && !(request.auth.uid in d.mentions)
+            && mentItemOk(d, 0)
+            && (d.mentions.size() < 2 || mentItemOk(d, 1)) && (d.mentions.size() < 3 || mentItemOk(d, 2))
+            && (d.mentions.size() < 4 || mentItemOk(d, 3)) && (d.mentions.size() < 5 || mentItemOk(d, 4)));
+    }
+    // ===== v49: gerbang room per role =====
+    // Latar: tautan registrasi publik (bio TikTok dsb) membawa orang luar masuk
+    // komunitas. Mereka TIDAK boleh langsung melihat room sinyal/market.
+    //
+    // PUBLIC  : hanya 'umum' dan 'profit'
+    // MEMBER+ : semua kecuali room eksklusif
+    // VIP+    : semua, termasuk room eksklusif
+    //
+    // Penting: pendaftar baru selalu dibuat dengan role 'PUBLIC' (lihat aturan
+    // create pada /profiles). Role TIDAK pernah dipilih klien, karena nilai
+    // yang dikirim peramban bisa dipalsukan siapa saja. Member LAMA tetap
+    // 'MEMBER' dan aksesnya tidak berubah sama sekali oleh perubahan ini.
+    // ROOM DASAR: boleh dimasuki SEMUA yang sudah masuk, termasuk PUBLIC dan
+    // MEMBER. Room ini juga dipakai aplikasi sebagai uji akses saat login, jadi
+    // JANGAN pernah mengosongkannya — kalau 'umum' ikut terkunci, setiap member
+    // tertolak di pintu masuk dengan layar "Access Restricted".
+    function publicRoom(r) { return r in ['umum','profit']; }
+    // Okt 2026 (permintaan Founder): MEMBER dibatasi ke room dasar saja.
+    // PREMIUM ke atas boleh SEMUA room. Tingkatannya:
+    //   PUBLIC < MEMBER < PREMIUM < PRIVATE < VIP < PRIORITY
+    //             < MODERATOR < ANALYST < ADMIN < FOUNDER
+    // KONSEKUENSI YANG DISENGAJA: akun berrole MEMBER kehilangan akses ke room
+    // selain 'umum' dan 'profit', termasuk membacanya. Untuk mengembalikan,
+    // tambahkan 'MEMBER' pada premiumPlus().
+    function premiumPlus() { return role() in ['PREMIUM','PRIVATE','VIP','PRIORITY','MODERATOR','ANALYST','ADMIN','FOUNDER']; }
+    function canEnter(r) { return publicRoom(r) ? true : premiumPlus(); }
+
+    // ===== v18: pesan pribadi =====
+    function pdata() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data; }
+    function active() { return ok() && pdata().status == 'active'; }   // status hanya bisa diubah admin (lihat rules profiles)
+    function otherIn(m) { return m[0] == request.auth.uid ? m[1] : m[0]; }
+    function convOf(cid) { return get(/databases/$(database)/documents/conversations/$(cid)).data; }
+    function convMember(cid) { return active() && request.auth.uid in convOf(cid).members; }
+    function noBlock(cid) {   // tidak ada blokir di salah satu arah
+      return !exists(/databases/$(database)/documents/blocks/$(otherIn(convOf(cid).members))/users/$(request.auth.uid))
+          && !exists(/databases/$(database)/documents/blocks/$(request.auth.uid)/users/$(otherIn(convOf(cid).members))); }
+    function ownStamp(d, r, f) {   // hanya entri milik sendiri yang boleh berubah (jadi request.time atau tetap)
+      return d[f][otherIn(r.members)] == r[f][otherIn(r.members)] && (d[f][request.auth.uid] == r[f][request.auth.uid] || d[f][request.auth.uid] == request.time); }
+    // v22: Forward. Pesan teruskan = pesan baru milik pengirim + fwd {uid,name,cid,mid}. Diverifikasi: pembuat anggota percakapan sumber, pesan sumber ada & belum dihapus,
+    //      fwd.uid = pengirim ASLI (rantai forward memakai fwd.uid sumber), fwd.name = nama profil pengirim asli (atau fwd.name sumber bila sumber juga hasil teruskan).
+    function fwdOk(d) {
+      let f = d.fwd;
+      let sm = get(/databases/$(database)/documents/conversations/$(f.cid)/messages/$(f.mid)).data;
+      return f is map && f.keys().hasOnly(['uid','name','cid','mid']) && f.keys().hasAll(['uid','name','cid','mid'])
+        && f.uid is string && f.name is string && f.name.size() > 0 && f.name.size() <= 30
+        && f.cid is string && f.cid.size() <= 90 && f.mid is string && f.mid.size() <= 40
+        && request.auth.uid in convOf(f.cid).members
+        && sm.get('deleted', false) == false
+        && f.uid == (('fwd' in sm) ? sm.fwd.uid : sm.uid)
+        && (f.name == get(/databases/$(database)/documents/profiles/$(f.uid)).data.name || (('fwd' in sm) && f.name == sm.fwd.name));
+    }
+    function fileMime(m) { return m in ['application/pdf','text/plain','text/csv','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+      || m in ['audio/mp4','audio/webm','audio/ogg','audio/aac']; }   // v20: voice note chat pribadi (ukuran tetap dibatasi 500000 byte oleh rules pesan & blob)
+
+    match /profiles/{uid} {
+      allow read: if ok();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 30
+        && request.resource.data.role == 'PUBLIC' && request.resource.data.status == 'active'   // v49: pendaftar baru SELALU PUBLIC. Role tidak pernah dipilih klien — nilai dari peramban bisa dipalsukan. Kenaikan ke MEMBER/VIP dilakukan admin. Profil LAMA tidak tersentuh aturan create ini.
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.keys().hasOnly(['name','role','status','joinedAt','lastSeen']);
+      allow update: if ok() && (
+          (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','lastSeen','photo','bio','username','nameLower'])
+            && request.resource.data.name.size() <= 30
+            && (!('photo' in request.resource.data) || (request.resource.data.photo is string && request.resource.data.photo.size() < 40000
+                  && (request.resource.data.photo == '' || request.resource.data.photo.matches('data:image/jpeg;base64,.*'))))
+            && (!('bio' in request.resource.data) || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160))
+            && (!('nameLower' in request.resource.data) || (request.resource.data.nameLower is string && request.resource.data.nameLower.size() <= 30))
+            && (!('username' in request.resource.data.diff(resource.data).affectedKeys())   // username: dipilih sekali, unik lewat dokumen usernames/{username}
+                || (!('username' in resource.data) && request.resource.data.username.matches('^[a-z0-9_]{3,20}$')
+                    && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid)))
+          // v21: cabang admin. Tidak pernah untuk diri sendiri; FOUNDER tidak bisa disentuh;
+          //      FOUNDER boleh set MEMBER/VIP/ADMIN; ADMIN hanya boleh set MEMBER/VIP dan tidak bisa menyentuh ADMIN lain.
+          //      Role FOUNDER hanya bisa ditetapkan lewat Firebase Console.
+          || (admin() && request.auth.uid != uid && resource.data.role != 'FOUNDER'
+              && (role() == 'FOUNDER' || resource.data.role != 'ADMIN')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','status'])
+              && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+                  // v49: 'PUBLIC' ditambahkan di tiga tempat sekaligus — sebagai role TUJUAN
+                  // (agar bisa menaikkan/menurunkan) dan sebagai role ASAL pada cabang ADMIN
+                  // (tanpa itu, pendatang PUBLIC hanya bisa diubah oleh FOUNDER dan role baru
+                  // ini jadi jalan buntu bagi ADMIN).
+                  || (role() == 'FOUNDER' && request.resource.data.role in ['PUBLIC','MEMBER','PREMIUM','PRIVATE','VIP','PRIORITY','ADMIN'])
+                  || (role() == 'ADMIN' && resource.data.role in ['PUBLIC','MEMBER','PREMIUM','PRIVATE','VIP','PRIORITY','ANALYST','MODERATOR']
+                      && request.resource.data.role in ['PUBLIC','MEMBER','PREMIUM','PRIVATE','VIP','PRIORITY']))));
+      allow delete: if false;
+    }
+
+    match /members_private/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || admin());
+      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['email','createdAt']);
+      allow update, delete: if false;
+    }
+
+    match /marketSetups/{sid} {
+      allow read: if ok();
+      allow create: if analyst() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time && request.resource.data.status == 'WAITING'
+        && request.resource.data.category in ['XAUUSD','FOREX','CRYPTO'] && request.resource.data.side in ['BUY','SELL']
+        && request.resource.data.symbol is string && request.resource.data.symbol.size() <= 12
+        && request.resource.data.sl is number && request.resource.data.tp1 is number && request.resource.data.entryLo is number
+        && request.resource.data.confidence is number && request.resource.data.confidence >= 1 && request.resource.data.confidence <= 100
+        && request.resource.data.priority in ['NORMAL','HIGH','URGENT']
+        && request.resource.data.audience in ['ALL','XAUUSD','FOREX','CRYPTO']
+        && request.resource.data.voice is bool
+        && request.resource.data.kind is string && request.resource.data.kind.size() <= 20
+        && request.resource.data.alertId is string && request.resource.data.alertId.size() <= 64
+        && (!('img' in request.resource.data) || (request.resource.data.img is string && request.resource.data.img.size() < 450000
+              && request.resource.data.img.matches('data:image/jpeg;base64,.*')))
+        && request.resource.data.keys().hasOnly(['no','category','symbol','side','entryLo','entryHi','sl','tp1','tp2','tp3','rr','confidence','status','note','img','uid','name','createdAt','priority','kind','audience','voice','alertId']);
+      allow update: if analyst() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['WAITING','ACTIVE','TP1','TP2','TP3','SL','CANCELLED'];
+      allow delete: if admin();
+      match /updates/{uid2} {
+        allow read: if ok();
+        allow create: if analyst() && request.resource.data.by == request.auth.uid && request.resource.data.createdAt == request.time
+          && request.resource.data.status in ['WAITING','ACTIVE','TP1','TP2','TP3','SL','CANCELLED']
+          && request.resource.data.keys().hasOnly(['status','by','byName','createdAt']);
+        allow update, delete: if false;
+      }
+    }
+    match /meta/setupCounter {
+      allow read: if ok();
+      allow create: if analyst() && request.resource.data.n == 1 && request.resource.data.keys().hasOnly(['n']);
+      allow update: if analyst() && request.resource.data.n == resource.data.n + 1 && request.resource.data.keys().hasOnly(['n']);
+      allow delete: if false;
+    }
+
+    // MSFX Alert Engine: token HP untuk push + log pengiriman
+    match /pushTokens/{token} {
+      allow create, update: if ok() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid','prefs','ua','updatedAt']);
+      allow read, delete: if ok() && resource.data.uid == request.auth.uid;
+    }
+    match /alertLogs/{lid} {
+      allow read: if analyst();
+      allow write: if false;
+    }
+
+    match /notifications/{uid}/items/{nid} {
+      allow read: if ok() && request.auth.uid == uid;
+      allow create: if ok() && uid != request.auth.uid
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.kind in ['reply','mention']
+        && request.resource.data.read == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.text.size() <= 100 && request.resource.data.fromName.size() <= 30
+        && validRoom(request.resource.data.room)
+        && request.resource.data.keys().hasOnly(['kind','from','fromName','room','mid','text','read','createdAt']);
+      allow update: if ok() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if ok() && request.auth.uid == uid;
+    }
+
+    // ===== v49: PANGGILAN SUARA PRIBADI 1-LAWAN-1 =====
+    // Berbeda dari /calls/{room} di bawah, yang merupakan panggilan MESH per
+    // room komunitas tanpa konsep "menelepon seseorang". Blok ini menambahkan
+    // siklus undangan: ringing -> active/rejected/missed/ended.
+    //
+    // KENAPA ID DOKUMENNYA = cid PERCAKAPAN
+    //   cid sudah berbentuk `uidA_uidB` TERURUT (lihat aturan /conversations),
+    //   jadi kedua peserta bisa diverifikasi LANGSUNG dari id-nya — tanpa satu
+    //   pun get() tambahan. Efek sampingnya justru yang kita inginkan: satu
+    //   pasangan hanya punya SATU dokumen panggilan, sehingga dua sesi paralel
+    //   untuk pasangan yang sama mustahil ada.
+    function callPair(cid) { return cid.split('_'); }
+    function inPair(cid) { return request.auth.uid in callPair(cid); }
+    function callPeer(cid) { return otherIn(callPair(cid)); }
+    // Pemblokiran diperiksa DUA ARAH, sama seperti saat percakapan dibuat:
+    // yang memblokir maupun yang diblokir sama-sama tidak bisa memulai panggilan.
+    function callAllowed(cid) {
+      return inPair(cid)
+        && !exists(/databases/$(database)/documents/blocks/$(callPeer(cid))/users/$(request.auth.uid))
+        && !exists(/databases/$(database)/documents/blocks/$(request.auth.uid)/users/$(callPeer(cid)));
+    }
+    // `cid` DIOPER sebagai argumen, bukan diambil dari lingkungan: wildcard
+    // {cid} hanya terlihat di dalam blok match-nya, sehingga fungsi di scope
+    // luar yang merujuknya tidak akan ter-compile.
+    function ringFields(cid) {
+      return request.resource.data.keys().hasOnly(['from','to','status','video','startedAt','answeredAt','endedAt','reason'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to == callPeer(cid)
+        && request.resource.data.status == 'ringing'
+        // v49: jenis panggilan WAJIB dinyatakan di dokumen, bukan disimpulkan
+        // dari isi signaling. Penerima harus tahu ini panggilan video SEBELUM
+        // menjawab — kamera tidak boleh menyala karena tebakan.
+        && request.resource.data.video is bool
+        && request.resource.data.startedAt == request.time;
+    }
+    match /dmCalls/{cid} {
+      /* Syarat baca memakai ISI DOKUMEN, bukan hanya id-nya. Alasannya bukan
+         gaya: pendengar panggilan masuk adalah QUERY koleksi
+         (`where('to','==',saya')`), dan untuk query Firestore harus bisa
+         memastikan setiap dokumen yang mungkin terambil memang boleh dibaca.
+         Syarat berbasis id dokumen tidak selalu bisa dibuktikan untuk query,
+         dan kalau gagal SELURUH pendengar mati — telepon tidak pernah
+         berdering sementara push tetap sampai, karena push dikirim server
+         yang melewati Rules. Gejala itulah yang terjadi.
+         Dengan syarat berbasis `from`/`to`, query-nya cocok persis. */
+      allow read: if active() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      // Memulai panggilan baru.
+      allow create: if active() && callAllowed(cid) && ringFields(cid);
+      allow update: if active() && inPair(cid) && (
+          // (a) panggilan baru di atas panggilan yang sudah selesai ATAU yang
+          //     tersangkut. Syarat "tersangkut" itu penting: kalau aplikasi
+          //     ditutup di tengah dering, dokumennya tidak pernah menjadi
+          //     'ended' — dan tanpa jalan keluar ini, dua orang yang sama TIDAK
+          //     AKAN PERNAH bisa saling menelepon lagi. Batas 2 menit jauh di
+          //     atas batas dering 45 detik, jadi ia tidak bisa dipakai memotong
+          //     panggilan yang benar-benar sedang berlangsung.
+          ((resource.data.status in ['ended','rejected','missed','busy']
+             || resource.data.startedAt < request.time - duration.value(2, 'm'))
+            && callAllowed(cid) && ringFields(cid))
+          // (b) penerima menjawab atau menolak — hanya penerima, hanya saat berdering
+       || (resource.data.status == 'ringing' && resource.data.to == request.auth.uid
+            && request.resource.data.status in ['active','rejected','busy']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','answeredAt','reason']))
+          // (c) siapa pun dari dua peserta mengakhiri / menandai tak terjawab
+       || (resource.data.status in ['ringing','active']
+            && request.resource.data.status in ['ended','missed']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','endedAt','reason'])));
+      // Riwayat panggilan tidak boleh dihapus sepihak oleh peserta.
+      allow delete: if false;
+    }
+    // Signaling WebRTC. Bentuk datanya sengaja SAMA dengan /calls/{room}/signals
+    // supaya kode peer di klien bisa dipakai ulang apa adanya.
+    match /dmCalls/{cid}/signals/{sid} {
+      allow read: if active() && inPair(cid) && resource.data.to == request.auth.uid;
+      allow create: if active() && inPair(cid)
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to == callPeer(cid)
+        && request.resource.data.kind in ['offer','answer','ice']
+        && request.resource.data.data is string && request.resource.data.data.size() < 20000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['from','to','kind','data','createdAt']);
+      allow update: if false;
+      allow delete: if active() && inPair(cid) && resource.data.to == request.auth.uid;
+    }
+
+    match /calls/{room}/peers/{uid} {
+      allow read: if ok() && validRoom(room) && !noCall(room);
+      allow create, update: if ok() && validRoom(room) && !noCall(room) && request.auth.uid == uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 30
+        && request.resource.data.ts == request.time
+        && request.resource.data.video is bool && request.resource.data.screen is bool && request.resource.data.muted is bool
+        && request.resource.data.keys().hasOnly(['name','ts','video','screen','muted']);
+      allow delete: if ok() && request.auth.uid == uid;
+    }
+    match /calls/{room}/signals/{sid} {
+      allow read: if ok() && validRoom(room) && resource.data.to == request.auth.uid;
+      allow create: if ok() && validRoom(room) && !noCall(room) && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string && request.resource.data.to != request.auth.uid
+        && request.resource.data.kind in ['offer','answer','ice']
+        && request.resource.data.data is string && request.resource.data.data.size() < 20000
+        && request.resource.data.t is number && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['from','to','kind','data','t','createdAt']);
+      allow update: if false;
+      allow delete: if ok() && resource.data.to == request.auth.uid;
+    }
+
+    // ===== v18: username unik =====
+    match /usernames/{u} {
+      allow read: if ok();
+      allow create: if active() && u.matches('^[a-z0-9_]{3,20}$') && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time && request.resource.data.keys().hasOnly(['uid','createdAt']);
+      allow update, delete: if false;
+    }
+
+    // ===== v18: blokir & laporan =====
+    match /blocks/{uid}/users/{t} {
+      allow read: if ok() && request.auth.uid == uid;
+      allow create: if active() && request.auth.uid == uid && t != uid
+        && request.resource.data.createdAt == request.time && request.resource.data.keys().hasOnly(['createdAt']);
+      allow update: if false;
+      allow delete: if ok() && request.auth.uid == uid;
+    }
+    match /reports/{rid} {
+      allow create: if active() && request.resource.data.by == request.auth.uid
+        && request.resource.data.target is string && request.resource.data.target != request.auth.uid && request.resource.data.target.size() <= 40
+        && request.resource.data.cid is string && request.resource.data.cid.size() <= 90
+        && request.resource.data.reason in ['Spam','Pelecehan','Penipuan','Konten tidak pantas','Lainnya']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.status == 'open' && request.resource.data.createdAt == request.time
+        && request.resource.data.evidence is list && request.resource.data.evidence.size() <= 5
+        && request.resource.data.keys().hasOnly(['by','target','cid','reason','note','evidence','status','createdAt']);
+      allow read: if admin();
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status in ['open','resolved'];
+      allow delete: if false;
+    }
+
+    // ===== v18: percakapan pribadi 1-on-1 (id = uidA_uidB, urut abjad) — hanya 2 peserta yang bisa membaca =====
+    match /conversations/{cid} {
+      allow get, list: if active() && request.auth.uid in resource.data.members;
+      allow create: if active()
+        && request.resource.data.keys().hasOnly(['members','createdAt','unread','readAt','deliveredAt','typing'])
+        && request.resource.data.members is list && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && cid == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && request.auth.uid in request.resource.data.members
+        && exists(/databases/$(database)/documents/profiles/$(otherIn(request.resource.data.members)))
+        && !exists(/databases/$(database)/documents/blocks/$(otherIn(request.resource.data.members))/users/$(request.auth.uid))
+        && !exists(/databases/$(database)/documents/blocks/$(request.auth.uid)/users/$(otherIn(request.resource.data.members)))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.unread[request.resource.data.members[0]] == 0 && request.resource.data.unread[request.resource.data.members[1]] == 0
+        && request.resource.data.readAt[request.resource.data.members[0]] == request.time && request.resource.data.readAt[request.resource.data.members[1]] == request.time
+        && request.resource.data.deliveredAt[request.resource.data.members[0]] == request.time && request.resource.data.deliveredAt[request.resource.data.members[1]] == request.time
+        && request.resource.data.typing[request.resource.data.members[0]] == request.time && request.resource.data.typing[request.resource.data.members[1]] == request.time;
+      allow update: if active() && request.auth.uid in resource.data.members && (
+          // (A) kirim pesan: pengirim memperbarui pesan terakhir dan menaikkan unread penerima tepat +1
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText','lastFrom','lastAt','lastType','unread'])
+            && request.resource.data.lastFrom == request.auth.uid && request.resource.data.lastAt == request.time
+            && request.resource.data.lastText is string && request.resource.data.lastText.size() <= 100
+            && request.resource.data.lastType in ['text','image','file']
+            && request.resource.data.unread[request.auth.uid] == resource.data.unread[request.auth.uid]
+            && request.resource.data.unread[otherIn(resource.data.members)] == resource.data.unread[otherIn(resource.data.members)] + 1
+            && noBlock(cid))
+          // (B) baca / terkirim / mengetik: hanya entri milik sendiri
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unread','readAt','deliveredAt','typing'])
+            && request.resource.data.unread[otherIn(resource.data.members)] == resource.data.unread[otherIn(resource.data.members)]
+            && (request.resource.data.unread[request.auth.uid] == resource.data.unread[request.auth.uid] || request.resource.data.unread[request.auth.uid] == 0)
+            && ownStamp(request.resource.data, resource.data, 'readAt') && ownStamp(request.resource.data, resource.data, 'deliveredAt') && ownStamp(request.resource.data, resource.data, 'typing')));
+      allow delete: if false;
+
+      match /messages/{mid} {
+        allow read: if convMember(cid);
+        allow create: if convMember(cid) && noBlock(cid)
+          && request.resource.data.uid == request.auth.uid && request.resource.data.createdAt == request.time
+          && request.resource.data.type in ['text','image','file']
+          && request.resource.data.body is string && request.resource.data.body.size() <= 2000
+          && (request.resource.data.type != 'text' || request.resource.data.body.size() > 0)
+          && (request.resource.data.type != 'image' || ('img' in request.resource.data && request.resource.data.img is string
+                && request.resource.data.img.size() < 450000 && request.resource.data.img.matches('data:image/jpeg;base64,.*')))
+          && (request.resource.data.type == 'image' || !('img' in request.resource.data))
+          && (request.resource.data.type != 'file' || ('file' in request.resource.data && request.resource.data.file is map
+                && request.resource.data.file.keys().hasOnly(['id','name','mime','size']) && request.resource.data.file.id == mid
+                && request.resource.data.file.name is string && request.resource.data.file.name.size() <= 100
+                && fileMime(request.resource.data.file.mime) && request.resource.data.file.size is number && request.resource.data.file.size <= 500000
+                && exists(/databases/$(database)/documents/conversations/$(cid)/blobs/$(mid))))
+          && (request.resource.data.type == 'file' || !('file' in request.resource.data))
+          && (!('replyTo' in request.resource.data) || (request.resource.data.replyTo is string && request.resource.data.replyTo.size() <= 40
+                && request.resource.data.replyName is string && request.resource.data.replyName.size() <= 30
+                && request.resource.data.replyText is string && request.resource.data.replyText.size() <= 80))
+          && (!('fwd' in request.resource.data) || fwdOk(request.resource.data))   // v22
+          && request.resource.data.keys().hasOnly(['uid','type','body','img','file','replyTo','replyName','replyText','fwd','createdAt']);   // v22: + fwd
+        // hapus untuk semua: hanya pengirim, isi dikosongkan (bukan hapus dokumen)
+        allow update: if convMember(cid) && resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted','body','img','file'])
+          && request.resource.data.deleted == true && request.resource.data.body == ''
+          && !('img' in request.resource.data) && !('file' in request.resource.data);
+        allow delete: if false;
+      }
+      match /blobs/{bid} {   // isi file lampiran (dimuat saat diketuk, bukan ikut daftar pesan)
+        allow read: if convMember(cid);
+        allow create: if convMember(cid) && noBlock(cid) && request.resource.data.uid == request.auth.uid && request.resource.data.createdAt == request.time
+          && request.resource.data.data is string && request.resource.data.data.size() < 700000 && request.resource.data.data.matches('data:[a-z]+/[a-z0-9.+-]+;base64,.*')
+          && request.resource.data.name is string && request.resource.data.name.size() <= 100 && fileMime(request.resource.data.mime)
+          && request.resource.data.size is number && request.resource.data.size <= 500000
+          && request.resource.data.keys().hasOnly(['uid','data','name','mime','size','createdAt']);
+        allow update: if false;
+        allow delete: if convMember(cid) && resource.data.uid == request.auth.uid;
+      }
+    }
+
+    // ===== v19: Stories (foto/teks 24 jam) =====
+    // stories/{id} = metadata · stories/{id}/media/m = foto JPEG (dimuat saat dibuka) · stories/{id}/views/{uid} = penanda "dilihat"
+    function storyOwner(sid) { return get(/databases/$(database)/documents/stories/$(sid)).data.uid; }
+    match /stories/{sid} {
+      allow read: if active();
+      allow create: if active()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.type in ['text','image']
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(25, 'h')
+        && (request.resource.data.type != 'text' || (request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 200
+              && request.resource.data.bg in ['#1b1b1f','#3d300b','#0f3b2e','#1d2b5a','#4a1d3a','#5a1f1f']))
+        && (request.resource.data.type != 'image' || existsAfter(/databases/$(database)/documents/stories/$(sid)/media/m))
+        && (request.resource.data.type == 'text' || (!('text' in request.resource.data) && !('bg' in request.resource.data)))
+        && (!('caption' in request.resource.data) || (request.resource.data.type == 'image' && request.resource.data.caption is string && request.resource.data.caption.size() <= 150))
+        && request.resource.data.keys().hasOnly(['uid','type','text','bg','caption','createdAt','expiresAt']);
+      allow update: if false;
+      allow delete: if active() && (resource.data.uid == request.auth.uid || staff());
+      match /media/{mid} {
+        allow read: if active();
+        allow create: if active() && mid == 'm'
+          && getAfter(/databases/$(database)/documents/stories/$(sid)).data.uid == request.auth.uid
+          && request.resource.data.uid == request.auth.uid && request.resource.data.createdAt == request.time
+          && request.resource.data.data is string && request.resource.data.data.size() < 450000 && request.resource.data.data.matches('data:image/jpeg;base64,.*')
+          && request.resource.data.keys().hasOnly(['uid','data','createdAt']);
+        allow update: if false;
+        allow delete: if active() && (storyOwner(sid) == request.auth.uid || staff());
+      }
+      match /views/{viewer} {
+        allow create, update: if active() && viewer == request.auth.uid && exists(/databases/$(database)/documents/stories/$(sid))
+          && request.resource.data.at == request.time && request.resource.data.keys().hasOnly(['at']);
+        allow read: if active() && (viewer == request.auth.uid || storyOwner(sid) == request.auth.uid);   // daftar penonton hanya untuk pemilik story
+        allow delete: if active() && (storyOwner(sid) == request.auth.uid || staff());
+      }
+    }
+
+    // ===== v24: wallpaper chat (preferensi pribadi; hanya pemilik yang bisa membaca/menulis, tidak ada akses member lain, termasuk admin) =====
+    // key = 'global' atau id percakapan (uidA_uidB) yang memuat uid pemilik. Gambar TIDAK disimpan di sini: hanya path Firebase Storage.
+    function wpOk(d, uid) {
+      return d.keys().hasOnly(['m','v','p','dim','lum','at']) && d.keys().hasAll(['m','dim','at'])
+        && d.m in ['solid','preset','image']
+        && d.dim is number && d.dim >= 0 && d.dim <= 0.8
+        && d.at == request.time
+        && (!('lum' in d) || (d.lum is number && d.lum >= 0 && d.lum <= 1))
+        && (d.m != 'solid' || (d.v is string && d.v.matches('^#[0-9a-fA-F]{6}$') && !('p' in d)))
+        && (d.m != 'preset' || (d.v in ['midnight','gold','forest','ocean','dusk','ember','grid','dots'] && !('p' in d)))
+        && (d.m != 'image' || (d.p is string && d.p.size() <= 260 && d.p.matches('^wallpapers/' + uid + '/[A-Za-z0-9_.-]{1,200}$') && !('v' in d)));
+    }
+    match /wallpapers/{uid}/prefs/{key} {
+      allow read: if ok() && request.auth.uid == uid;
+      allow create, update: if active() && request.auth.uid == uid
+        && (key == 'global' || (key.matches('^[A-Za-z0-9]{1,90}_[A-Za-z0-9]{1,90}$') && key.matches('.*' + uid + '.*')))
+        && wpOk(request.resource.data, uid);
+      allow delete: if ok() && request.auth.uid == uid;
+    }
+
+    // ===== v25: event referral (MSFX × XM Refer a Friend) =====
+    // events/xmReferral = konfigurasi (admin menulis; member membaca) · xmReferral/{uid} = konfirmasi peserta (pemilik + admin) · xmReferralProofs/{uid} = bukti deposit JPEG kecil (pemilik + admin)
+    // xmIds/{XM Account ID} = penanda unik anti-ganda (create-only; tidak dapat dibaca member lain). Admin tidak dapat memverifikasi data miliknya sendiri.
+    function evOpen() { return get(/databases/$(database)/documents/events/xmReferral).data.open == true; }
+    function evCfgOk(d) {
+      return d.keys().hasOnly(['open','prizesText','termsText','announce','depositText','depositConfirmed','updatedAt','updatedBy'])
+        && d.keys().hasAll(['open','prizesText','termsText','announce','depositText','depositConfirmed','updatedAt','updatedBy'])
+        && d.open is bool && d.depositConfirmed is bool
+        && d.prizesText is string && d.prizesText.size() <= 1500 && d.termsText is string && d.termsText.size() <= 3000
+        && d.announce is string && d.announce.size() <= 200 && d.depositText is string && d.depositText.size() <= 200
+        && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+    }
+    function emailOk(e) { return e is string && e.size() <= 100 && e.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$'); }
+    function xmDocPath(u) { return /databases/$(database)/documents/xmReferral/$(u); }
+    match /events/{eid} {
+      allow read: if ok();
+      allow create, update: if admin() && eid == 'xmReferral' && evCfgOk(request.resource.data);
+      allow delete: if false;
+    }
+    match /xmReferral/{uid} {
+      allow get: if ok() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      // peserta mengirim konfirmasi (sekali): batch bersama xmIds/{id} dan xmReferralProofs/{uid}
+      allow create: if active() && request.auth.uid == uid && evOpen()
+        && request.resource.data.keys().hasOnly(['name','xmId','xmEmail','status','proof','createdAt','updatedAt'])
+        && request.resource.data.name == pdata().name
+        && request.resource.data.xmId is string && request.resource.data.xmId.matches('^[0-9]{5,12}$')
+        && emailOk(request.resource.data.xmEmail)
+        && request.resource.data.status == 'pending' && request.resource.data.proof == true
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/xmReferralProofs/$(uid)).data.uid == uid
+        && getAfter(/databases/$(database)/documents/xmIds/$(request.resource.data.xmId)).data.uid == uid;
+      allow update: if (
+          // pemilik: perbaiki/kirim ulang selama belum Valid (status kembali 'pending')
+          (active() && request.auth.uid == uid && evOpen() && resource.data.status in ['pending','rejected']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['xmId','xmEmail','status','proof','updatedAt'])
+            && request.resource.data.xmId is string && request.resource.data.xmId.matches('^[0-9]{5,12}$')
+            && emailOk(request.resource.data.xmEmail)
+            && request.resource.data.status == 'pending' && request.resource.data.proof == true
+            && request.resource.data.updatedAt == request.time
+            && (request.resource.data.xmId == resource.data.xmId
+                || (!exists(/databases/$(database)/documents/xmIds/$(request.resource.data.xmId))
+                    && getAfter(/databases/$(database)/documents/xmIds/$(request.resource.data.xmId)).data.uid == uid)))
+          // admin: hanya status/catatan/penanda verifikasi; tidak untuk data sendiri
+          || (admin() && request.auth.uid != uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','note','reviewedBy','reviewedAt'])
+            && request.resource.data.status in ['pending','valid','rejected']
+            && request.resource.data.note is string && request.resource.data.note.size() <= 300
+            && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time));
+      allow delete: if false;
+    }
+    match /xmReferralProofs/{uid} {
+      allow get: if ok() && (request.auth.uid == uid || admin());
+      allow list: if false;
+      allow create, update: if active() && request.auth.uid == uid && evOpen()
+        && request.resource.data.keys().hasOnly(['uid','data','updatedAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.updatedAt == request.time
+        && request.resource.data.data is string && request.resource.data.data.size() < 520000
+        && request.resource.data.data.matches('data:image/jpeg;base64,.*')
+        && (!exists(xmDocPath(uid)) || get(xmDocPath(uid)).data.status != 'valid');
+      allow delete: if false;
+    }
+    match /xmIds/{xid} {
+      allow get: if ok() && (resource.data.uid == request.auth.uid || admin());
+      allow list: if admin();
+      allow create: if active() && evOpen() && xid.matches('^[0-9]{5,12}$')
+        && request.resource.data.keys().hasOnly(['uid','createdAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.createdAt == request.time
+        && getAfter(xmDocPath(request.auth.uid)).data.xmId == xid;
+      allow update: if false;
+      allow delete: if active() && evOpen() && resource.data.uid == request.auth.uid && get(xmDocPath(request.auth.uid)).data.status != 'valid';
+    }
+
+    // ===== v26: MSFX Weekly Competition + Points + Store =====
+    // Saldo (pointWallets), ledger (pointLedger), produk/stok (storeProducts), redemption (redemptions) dan hasil final (compResults)
+    // TIDAK bisa ditulis klien sama sekali: hanya Netlify Function points.js (service account). Klien hanya membaca.
+    function cmpOpen(cid) { return get(/databases/$(database)/documents/competitions/$(cid)).data.status == 'REGISTRATION_OPEN'; }
+    function cmpOk(d) {
+      return d.keys().hasOnly(['title','desc','rules','scoring','criteria','requirements','rewardText','status','regOpenAt','startAt','endAt','proofDeadline','updatedAt','updatedBy','finalizedAt','finalizedBy'])
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 100 && d.desc is string && d.desc.size() <= 1500 && d.rules is string && d.rules.size() <= 4000
+        && d.scoring is string && d.scoring.size() <= 1500 && d.requirements is string && d.requirements.size() <= 1000 && d.rewardText is string && d.rewardText.size() <= 1000
+        && d.status in ['UPCOMING','REGISTRATION_OPEN','LIVE','VERIFICATION','COMPLETED','CANCELLED']
+        && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+    }
+    match /competitions/{cid} {
+      allow read: if ok();
+      allow create, update: if admin() && cmpOk(request.resource.data) && (request.resource.data.get('finalizedAt', null) == (resource == null ? null : resource.data.get('finalizedAt', null)))
+        && request.resource.data.status != 'COMPLETED' && (resource == null || resource.data.status != 'COMPLETED');   // v28: COMPLETED hanya lewat backend finalize; hasil final tidak bisa diedit/dibuka ulang dari klien
+      allow delete: if false;
+    }
+    match /compEntries/{eid} {   // XM ID & catatan bukti: hanya pemilik + admin
+      allow get: if ok() && (resource.data.uid == request.auth.uid || admin());
+      allow list: if admin() || (ok() && resource.data.uid == request.auth.uid);
+      allow create: if active() && eid == request.resource.data.cid + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['cid','uid','name','xmId','note','status','createdAt','updatedAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.name == pdata().name
+        && request.resource.data.xmId is string && request.resource.data.xmId.matches('^[0-9]{5,12}$')
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.status == 'PENDING' && cmpOpen(request.resource.data.cid)
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if (active() && resource.data.uid == request.auth.uid && resource.data.status in ['PENDING','REJECTED']   // pemilik: perbaiki data, status selalu kembali PENDING
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['xmId','note','status','updatedAt'])
+          && request.resource.data.xmId.matches('^[0-9]{5,12}$') && request.resource.data.note.size() <= 500
+          && request.resource.data.status == 'PENDING' && request.resource.data.updatedAt == request.time)
+        || (admin() && request.auth.uid != resource.data.uid   // admin: hanya status verifikasi
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewNote','reviewedBy','reviewedAt'])
+          && request.resource.data.status in ['PENDING','VERIFIED','REJECTED'] && request.resource.data.reviewNote.size() <= 300
+          && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time);
+      allow delete: if false;
+    }
+    match /compResults/{rid} { allow read: if ok(); allow write: if false; }
+    match /compScores/{sid} { allow read: if ok(); allow write: if false; }   // v28: skor peserta (ditulis hanya oleh points.js action score)
+    match /adminAudit/{aid} { allow read: if admin(); allow write: if false; }   // v28: audit log aksi admin (ditulis hanya oleh points.js)
+    match /pointWallets/{uid} { allow get: if ok() && (request.auth.uid == uid || admin()); allow list: if admin(); allow write: if false; }
+    match /pointLedger/{lid} { allow get: if ok() && (resource.data.uid == request.auth.uid || admin()); allow list: if ok() && (admin() || resource.data.uid == request.auth.uid); allow write: if false; }
+    match /storeProducts/{pid} { allow read: if ok(); allow write: if false; }
+    // v36: poin berbasis lot — SEMUA ditulis hanya oleh points.js (service account). Member tidak bisa menulis apa pun di sini.
+    // monthlyScores = papan peringkat bulanan (nama tampilan + poin; dapat dibaca member) · lainnya = admin saja (xmLinks memuat XM ID, tradeRows memuat volume per member).
+    match /monthlyScores/{sid} { allow read: if ok(); allow write: if false; }
+    match /xmLinks/{xid} { allow read: if admin(); allow write: if false; }
+    match /tradeBatches/{bid} { allow read: if admin(); allow write: if false; }
+    match /tradeRows/{rid} { allow read: if admin(); allow write: if false; }
+    match /volumeAccum/{aid} { allow read: if admin(); allow write: if false; }
+    match /redemptions/{rid} { allow get: if ok() && (resource.data.uid == request.auth.uid || admin()); allow list: if ok() && (admin() || resource.data.uid == request.auth.uid); allow write: if false; }
+
+    // ===== v28: Event Engine — MSFX Treasure Circle Official =====
+    // tcEvents/{eid} = konfigurasi event (draft hanya admin; selain draft dapat dibaca member) · tcEvents/{eid}/winners/{uid} = keputusan pemenang+alasan (admin saja)
+    // tcEntries/{eid}_{uid} = konfirmasi peserta (pemilik + admin) · tcProofs/{eid}_{uid} = bukti deposit JPEG (pemilik + admin) · tcXmIds/{eid}_{xmId} = penanda unik anti-ganda
+    // tcAudit/{id} = audit log admin (create-only, tidak dapat diubah/dihapus). Setiap perubahan event/tinjauan/pemenang WAJIB disertai satu dokumen audit dalam batch yang sama (auditOk).
+    // Koleksi v25 (events/xmReferral, xmReferral, xmReferralProofs, xmIds) dibiarkan apa adanya. Verifikasi bersifat manual oleh admin; tidak ada integrasi XM.
+    function tcStatusOk(s) { return s in ['draft','scheduled','registration_open','registration_closed','verification','completed','cancelled']; }
+    function tcEv(eid) { return get(/databases/$(database)/documents/tcEvents/$(eid)).data; }
+    function tcAccept(eid) {   // formulir konfirmasi hanya menerima data bila admin membukanya, status event sesuai, dan belum melewati batas konfirmasi
+      let e = tcEv(eid);
+      return e.confirmOpen == true && e.status in ['registration_open','registration_closed','verification']
+        && (e.get('confirmEndAt', null) == null || request.time <= e.confirmEndAt);
+    }
+    function tcEntryPath(id) { return /databases/$(database)/documents/tcEntries/$(id); }
+    function tcOwnId(id) { return id.matches('^[a-z0-9-]{3,40}_' + request.auth.uid + '$'); }
+    function auditOk(aid, tgt, acts) {   // dokumen audit (dibuat dalam batch yang sama) harus milik admin ini, bercap waktu server, dan sesuai target/aksi
+      let a = getAfter(/databases/$(database)/documents/tcAudit/$(aid)).data;
+      return aid is string && aid.size() >= 10 && aid.size() <= 40 && a.by == request.auth.uid && a.at == request.time && a.target == tgt && a.action in acts;
+    }
+    function tcEvOk(d, eid) {
+      return d.keys().hasOnly(['title','desc','status','startAt','endAt','regStartAt','regEndAt','confirmEndAt','announceAt','announceText','requirementsText','prizesText','selectionText','rulesText','registrationUrl','instructionsText','form','confirmOpen','resultsText','resultsPublishedAt','createdAt','createdBy','updatedAt','updatedBy','lastAuditId'])
+        && d.keys().hasAll(['title','desc','status','startAt','endAt','regStartAt','regEndAt','announceText','requirementsText','prizesText','selectionText','rulesText','registrationUrl','instructionsText','form','confirmOpen','createdAt','createdBy','updatedAt','updatedBy','lastAuditId'])
+        && eid.matches('^[a-z0-9-]{3,40}$')
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 100 && d.desc is string && d.desc.size() <= 1500
+        && tcStatusOk(d.status)
+        && d.startAt is timestamp && d.endAt is timestamp && d.regStartAt is timestamp && d.regEndAt is timestamp
+        && d.startAt <= d.endAt && d.regStartAt <= d.regEndAt
+        && (!('confirmEndAt' in d) || d.confirmEndAt is timestamp) && (!('announceAt' in d) || d.announceAt is timestamp)
+        && d.announceText is string && d.announceText.size() <= 200 && d.requirementsText is string && d.requirementsText.size() <= 2000
+        && d.prizesText is string && d.prizesText.size() <= 1500 && d.selectionText is string && d.selectionText.size() <= 800
+        && d.rulesText is string && d.rulesText.size() <= 3000 && d.instructionsText is string && d.instructionsText.size() <= 1000
+        && d.registrationUrl is string && (d.registrationUrl == '' || (d.registrationUrl.size() <= 300 && d.registrationUrl.matches('^https://[^/@ ]+[.][^/@ ]+(/[^ ]*)?$')))
+        && d.form is map && d.form.keys().hasOnly(['memberId','xmId','email','proof']) && d.form.keys().hasAll(['memberId','xmId','email','proof'])
+        && d.form.memberId is bool && d.form.xmId is bool && d.form.email is bool && d.form.proof is bool && d.confirmOpen is bool
+        && (!('resultsText' in d) || (d.resultsText is string && d.resultsText.size() <= 3000)) && (!('resultsPublishedAt' in d) || d.resultsPublishedAt is timestamp)
+        && d.createdBy is string && d.updatedAt == request.time && d.updatedBy == request.auth.uid && d.lastAuditId is string;
+    }
+    function tcFormOk(d, f) {   // isi konfirmasi harus sesuai konfigurasi form event (bidang yang tidak diminta tidak boleh ada)
+      return (f.memberId == true ? (d.memberId is string && d.memberId.size() >= 2 && d.memberId.size() <= 40) : !('memberId' in d))
+        && (f.xmId == true ? (d.xmId is string && d.xmId.matches('^[0-9]{5,12}$')) : !('xmId' in d))
+        && (f.email == true ? emailOk(d.email) : !('email' in d))
+        && (f.proof != true || d.proof == true);
+    }
+    match /tcEvents/{eid} {
+      allow read: if ok() && (admin() || resource.data.status in ['scheduled','registration_open','registration_closed','verification','completed','cancelled']);
+      allow create: if admin() && tcEvOk(request.resource.data, eid) && request.resource.data.createdAt == request.time && request.resource.data.createdBy == request.auth.uid
+        && auditOk(request.resource.data.lastAuditId, eid, ['event_create']);
+      allow update: if admin() && tcEvOk(request.resource.data, eid) && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.createdBy == resource.data.createdBy
+        && auditOk(request.resource.data.lastAuditId, eid, ['event_update','event_status','form_open','form_close','results_publish']);
+      allow delete: if false;
+    }
+    match /tcEvents/{eid}/winners/{wid} {   // keputusan pemenang + alasan: hanya admin; hanya peserta berstatus approved; bukan diri sendiri
+      allow read: if admin();
+      allow create: if admin() && wid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid','name','rank','prize','reason','revoked','decidedBy','decidedAt','auditId'])
+        && request.resource.data.keys().hasAll(['uid','name','rank','prize','reason','revoked','decidedBy','decidedAt','auditId'])
+        && request.resource.data.uid == wid && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 30
+        && request.resource.data.rank is int && request.resource.data.rank >= 1 && request.resource.data.rank <= 99
+        && request.resource.data.prize is string && request.resource.data.prize.size() <= 200
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 5 && request.resource.data.reason.size() <= 500
+        && request.resource.data.revoked == false && request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time
+        && get(tcEntryPath(eid + '_' + wid)).data.status == 'approved'
+        && auditOk(request.resource.data.auditId, eid + '_' + wid, ['winner_set']);
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','prize','reason','revoked','decidedBy','decidedAt','auditId'])
+        && request.resource.data.rank is int && request.resource.data.rank >= 1 && request.resource.data.rank <= 99
+        && request.resource.data.prize is string && request.resource.data.prize.size() <= 200
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 5 && request.resource.data.reason.size() <= 500
+        && request.resource.data.revoked is bool && request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time
+        && auditOk(request.resource.data.auditId, eid + '_' + wid, ['winner_set','winner_revoke']);
+      allow delete: if false;
+    }
+    match /tcEntries/{id} {   // email, XM ID, ID member, catatan tinjauan: hanya pemilik + admin
+      allow get: if ok() && (tcOwnId(id) || admin());
+      allow list: if admin();
+      allow create: if active() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['eid','uid','name','memberId','xmId','email','agreed','status','proof','createdAt','updatedAt'])
+        && request.resource.data.keys().hasAll(['eid','uid','name','agreed','status','proof','createdAt','updatedAt'])
+        && request.resource.data.eid is string && id == request.resource.data.eid + '_' + request.auth.uid
+        && request.resource.data.name == pdata().name && request.resource.data.agreed == true && request.resource.data.status == 'submitted' && request.resource.data.proof is bool
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && tcAccept(request.resource.data.eid) && tcFormOk(request.resource.data, tcEv(request.resource.data.eid).form)
+        && (request.resource.data.proof == false || getAfter(/databases/$(database)/documents/tcProofs/$(id)).data.uid == request.auth.uid)
+        && (!('xmId' in request.resource.data) || getAfter(/databases/$(database)/documents/tcXmIds/$(request.resource.data.eid + '_' + request.resource.data.xmId)).data.uid == request.auth.uid);
+      allow update: if (
+          // pemilik: perbaiki/kirim ulang hanya saat submitted/requires_correction dan formulir masih dibuka (status kembali 'submitted')
+          (active() && resource.data.uid == request.auth.uid && resource.data.status in ['submitted','requires_correction']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberId','xmId','email','status','proof','updatedAt'])
+            && request.resource.data.status == 'submitted' && request.resource.data.updatedAt == request.time
+            && request.resource.data.proof is bool && (resource.data.proof == false || request.resource.data.proof == true)
+            && tcAccept(resource.data.eid) && tcFormOk(request.resource.data, tcEv(resource.data.eid).form)
+            && (request.resource.data.proof == false || getAfter(/databases/$(database)/documents/tcProofs/$(id)).data.uid == request.auth.uid)
+            && (!('xmId' in request.resource.data) || request.resource.data.xmId == resource.data.get('xmId', '')
+                || (!exists(/databases/$(database)/documents/tcXmIds/$(resource.data.eid + '_' + request.resource.data.xmId))
+                    && getAfter(/databases/$(database)/documents/tcXmIds/$(resource.data.eid + '_' + request.resource.data.xmId)).data.uid == request.auth.uid)))
+          // admin: hanya status + catatan (alasan wajib untuk rejected/requires_correction) + jejak; tidak untuk data sendiri; wajib ada audit log
+          || (admin() && request.auth.uid != resource.data.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewNote','reviewedBy','reviewedAt','auditId'])
+            && request.resource.data.status in ['submitted','under_review','approved','rejected','requires_correction']
+            && request.resource.data.reviewNote is string && request.resource.data.reviewNote.size() <= 300
+            && (!(request.resource.data.status in ['rejected','requires_correction']) || request.resource.data.reviewNote.size() >= 5)
+            && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time
+            && auditOk(request.resource.data.auditId, id, ['entry_review'])));
+      allow delete: if false;
+    }
+    match /tcProofs/{id} {   // bukti deposit: pemilik + admin; JPEG hasil kompres ≤ ~520 KB; tidak dapat diubah setelah ditinjau/disetujui
+      allow get: if ok() && (tcOwnId(id) || admin());
+      allow list: if false;
+      allow create, update: if active() && request.resource.data.keys().hasOnly(['uid','eid','data','updatedAt']) && request.resource.data.keys().hasAll(['uid','eid','data','updatedAt'])
+        && request.resource.data.eid is string && id == request.resource.data.eid + '_' + request.auth.uid
+        && request.resource.data.uid == request.auth.uid && request.resource.data.updatedAt == request.time && tcAccept(request.resource.data.eid)
+        && request.resource.data.data is string && request.resource.data.data.size() < 520000 && request.resource.data.data.matches('data:image/jpeg;base64,/9j/.*')
+        && (!exists(tcEntryPath(id)) || get(tcEntryPath(id)).data.status in ['submitted','requires_correction']);
+      allow delete: if false;
+    }
+    match /tcXmIds/{xid} {   // satu XM ID hanya untuk satu peserta per event (create-only)
+      allow get: if ok() && (resource.data.uid == request.auth.uid || admin());
+      allow list: if admin();
+      allow create: if active() && xid.matches('^[a-z0-9-]{3,40}_[0-9]{5,12}$') && request.resource.data.keys().hasOnly(['uid','eid','createdAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.createdAt == request.time && request.resource.data.eid is string
+        && tcAccept(request.resource.data.eid)
+        && xid == request.resource.data.eid + '_' + getAfter(tcEntryPath(request.resource.data.eid + '_' + request.auth.uid)).data.xmId;
+      allow update: if false;
+      allow delete: if active() && resource.data.uid == request.auth.uid && tcAccept(resource.data.eid)
+        && get(tcEntryPath(resource.data.eid + '_' + request.auth.uid)).data.status in ['submitted','requires_correction'];
+    }
+    match /tcAudit/{aid} {   // audit log: admin membaca & menambah; tidak ada yang bisa mengubah/menghapus
+      allow read: if admin();
+      allow create: if admin() && request.resource.data.keys().hasOnly(['by','byName','byRole','action','eid','target','detail','at'])
+        && request.resource.data.keys().hasAll(['by','byName','byRole','action','eid','target','detail','at'])
+        && request.resource.data.by == request.auth.uid && request.resource.data.byName is string && request.resource.data.byName.size() <= 30
+        && request.resource.data.byRole == role()
+        && request.resource.data.action in ['event_create','event_update','event_status','form_open','form_close','entry_review','winner_set','winner_revoke','results_publish','data_export']
+        && request.resource.data.eid is string && request.resource.data.eid.size() <= 40 && request.resource.data.target is string && request.resource.data.target.size() <= 120
+        && request.resource.data.detail is string && request.resource.data.detail.size() <= 300 && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // ===== v30: MSFX AI News Predictor =====
+    // appConfig/aiNews = flag audiens (off|internal|vip|all); member terverifikasi boleh membaca, TIDAK ada yang boleh menulis dari klien (hanya news.js via service account).
+    // newsCache, newsSnapshots, newsHistory, newsEvals: tidak ada akses klien sama sekali — semua data dashboard lewat /.netlify/functions/news yang memeriksa role & flag di server.
+    // v49: + 'welcomeBot' (pengaturan sambutan: aktif/mati, room, teks).
+    // Tulis tetap `false` untuk SEMUA klien — termasuk admin. Perubahannya
+    // lewat backend (welcome.js) yang memeriksa peran dari profiles, supaya
+    // tidak ada jalan mengubah pengaturan ini langsung dari peramban.
+    match /appConfig/{id} { allow read: if ok() && id in ['aiNews','welcomeBot']; allow write: if false; }
+
+    // v49: penanda "member ini sudah disambut". Dibuat create-only oleh
+    // backend; klien tidak boleh menulis apa pun ke sini, karena menghapus
+    // atau mengubahnya sama dengan bisa memicu sambutan berulang.
+    match /welcomes/{uid} { allow read: if ok() && request.auth.uid == uid; allow write: if false; }
+    match /newsCache/{id} { allow read, write: if false; }
+    match /newsSnapshots/{id} { allow read, write: if false; }
+    match /newsHistory/{id} { allow read, write: if false; }
+    match /newsEvals/{id} { allow read, write: if false; }
+
+    // ===== v31: Recruitment "JOIN OUR TEAM — MSFX TRADE CIRCLE" =====
+    // Prinsip: tidak ada tulis dari klien sama sekali (status, skor, keputusan, kunci jawaban, audit, kompensasi dikelola backend yang memvalidasi otorisasi & transisi).
+    // Publik (tanpa login) hanya boleh membaca: konfigurasi recruitment (buka/tutup, kontak, rubrik) dan lowongan berstatus open/closed (draft & archived hanya admin). Tidak ada data pribadi di dua koleksi ini.
+    // Kandidat membaca datanya sendiri MELALUI backend (action track/mine), bukan langsung dari Firestore, sehingga kunci jawaban, catatan interview, dan evaluasi internal tidak pernah terbaca kandidat.
+    match /recConfig/{id} { allow read: if id == 'main'; allow write: if false; }
+    match /recJobs/{jid} { allow get, list: if resource.data.status in ['open', 'closed'] || admin(); allow write: if false; }
+    match /recApps/{aid} { allow read: if admin(); allow write: if false; }            // data pribadi kandidat: hanya FOUNDER/ADMIN
+    match /recQuestions/{qid} { allow read: if admin(); allow write: if false; }       // memuat kunci jawaban: tidak pernah terbaca kandidat/member
+    match /recAttempts/{id} { allow read: if admin(); allow write: if false; }
+    match /recInterviews/{id} { allow read: if admin(); allow write: if false; }
+    match /recProb/{id} { allow read: if admin(); allow write: if false; }
+    match /recTasks/{id} { allow read: if admin(); allow write: if false; }
+    match /recEvals/{id} { allow read: if admin(); allow write: if false; }
+    match /recComp/{id} { allow read: if admin(); allow write: if false; }
+    match /recTeam/{id} { allow read: if admin(); allow write: if false; }              // jabatan tim: terpisah dari role keamanan (profiles.role tidak disentuh)
+    match /recAudit/{id} { allow read: if admin(); allow write: if false; }            // audit log: tidak bisa diubah/dihapus siapa pun dari klien
+    match /recSecrets/{id} { allow read, write: if false; }                           // hash kode akses kandidat eksternal
+    match /recLock/{id} { allow read, write: if false; }                              // kunci anti-ganda & masa tunggu
+    match /recRate/{id} { allow read, write: if false; }                              // pembatas laju pengajuan
+
+    match /rooms/{room}/messages/{id} {
+      allow read: if ok() && validRoom(room) && canEnter(room);   // v49: PUBLIC tidak boleh MEMBACA room di luar jatahnya (bukan sekadar disembunyikan di UI)
+      allow create: if ok() && validRoom(room) && canEnter(room)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 30
+        && request.resource.data.body is string && request.resource.data.body.size() <= 4000
+        && (request.resource.data.body.size() > 0 || 'img' in request.resource.data || 'voice' in request.resource.data)
+        && (!('img' in request.resource.data)
+            || (request.resource.data.img is string && request.resource.data.img.size() < 450000
+                && request.resource.data.img.matches('data:image/jpeg;base64,.*')))
+        && (!('voice' in request.resource.data)
+            || (room in ['general','umum','gold','forex','fundamental']
+                && request.resource.data.voice is string && request.resource.data.voice.size() < 400000
+                && request.resource.data.voice.matches('data:audio/(mp4|webm|ogg);base64,.*')
+                && request.resource.data.dur is number && request.resource.data.dur >= 1 && request.resource.data.dur <= 60))
+        && (!('dur' in request.resource.data) || 'voice' in request.resource.data)
+        && (!('tag' in request.resource.data) || (room == 'setup' && request.resource.data.tag in ['result','testimonial']))   // v23: hasil/testimoni member hanya di Market Setup
+        && request.resource.data.likes.size() == 0 && request.resource.data.likeCount == 0
+        && request.resource.data.createdAt == request.time
+        && (room != 'announcement' || staff())
+        && (!staffRoom(room) || staff())
+        && mentOk(request.resource.data)   // v48
+        && request.resource.data.keys().hasOnly(['uid','name','body','img','voice','dur','replyTo','replyName','createdAt','likes','likeCount','tag','mentions','mnames']);   // v23: + tag · v48: + mentions, mnames
+      allow update: if ok() && validRoom(room) && canEnter(room) && (
+          (resource.data.uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['body','editedAt']))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes','likeCount']) && (
+                (!(request.auth.uid in resource.data.likes) && request.auth.uid in request.resource.data.likes
+                  && request.resource.data.likes.size() == resource.data.likes.size() + 1
+                  && request.resource.data.likeCount == resource.data.get('likeCount', 0) + 1)
+             || ((request.auth.uid in resource.data.likes) && !(request.auth.uid in request.resource.data.likes)
+                  && request.resource.data.likes.size() == resource.data.likes.size() - 1
+                  && request.resource.data.likeCount == resource.data.get('likeCount', 0) - 1)))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+              && request.resource.data.reactions.keys().hasOnly(['love','fire','laugh','rocket','chart']))
+          || (admin() && request.resource.data.pinned is bool && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned'])));   // v48: sematkan hanya FOUNDER/ADMIN (v44: staff())
+      allow delete: if ok() && validRoom(room) && canEnter(room) && (resource.data.uid == request.auth.uid || staff());
+    }
+
+    // ===== v43: MSFX GAME CENTER (Tahap 4) — backend tepercaya =====
+    // Prinsip: TIDAK ADA tulis dari klien ke koleksi gc* (skor resmi, XP, ledger, hasil terverifikasi, papan, sesi, penghitung laju). Semua lewat backend (netlify/functions/game.js; service account melewati Rules).
+    // Klien membaca data Game Center MELALUI backend (action progress/results/board), bukan langsung dari Firestore: papan peringkat berisi UID pemain (tidak boleh terbaca member), dan sesi/penghitung laju bersifat internal.
+    // Satu-satunya akses klien langsung: admin FOUNDER/ADMIN boleh MEMBACA (audit/forensik). Peran admin dicek dari profiles (sumber tepercaya), bukan dari klaim klien.
+    // CATATAN: koleksi tanpa aturan sudah ditolak otomatis (tidak ada aturan catch-all di file ini); blok ini membuat penolakan itu eksplisit & teruji, dan menambah izin baca admin.
+    match /gcSessions/{sid}  { allow read: if admin(); allow write: if false; }   // catatan sesi yang sudah diserahkan (create-only dari backend = penjaga "diproses satu kali")
+    match /gcResults/{sid}   { allow read: if admin(); allow write: if false; }   // hasil TERVERIFIKASI (skor hasil hitung-ulang server)
+    match /gcProgress/{uid}  { allow read: if admin(); allow write: if false; }   // XP, level, rekor, kuota harian — tidak bisa diubah dari klien
+    match /gcXpLedger/{id}   { allow read: if admin(); allow write: if false; }   // buku besar XP (create-only dari backend); TERPISAH dari pointLedger/pointWallets (MSFX Points tidak disentuh)
+    match /gcBoards/{name}   { allow read: if admin(); allow write: if false; }   // leaderboard teragregasi (memuat UID) — member membaca lewat backend yang membuang UID
+    match /gcRate/{id}       { allow read, write: if false; }                      // penghitung laju atomik (internal)
+  }
+}

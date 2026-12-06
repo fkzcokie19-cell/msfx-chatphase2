@@ -1,0 +1,10 @@
+{
+  "version": "P2",
+  "name": "MSFX-INTEGRASI-P2",
+  "base": "Community v48 (MSFX-v48-CHAT-UX-V1) + Terminal Pro2 v2.5.0 RC",
+  "scope": "MSFX Ecosystem Integration Phase 2 — identity bridge Community -> Terminal, navigasi terpadu (Pribadi/Room/Terminal), matriks role-feature, tier PRIORITY, isolasi staging dua project",
+  "status": "KANDIDAT DEPLOYMENT — BUKAN production-ready. Blocker terbuka: I-1 (service account Terminal), B-1 (rotasi key Finnhub), B-2 (uji emulator Rules), B-3 (Console Terminal). Lihat docs/BLOCKERS-P2.md.",
+  "rules": "TIDAK ADA Rules yang diubah di tempatnya. Tiga berkas USULAN terpisah, belum di-deploy.",
+  "tests": "3055 kasus regresi Community lulus (0 gagal) + 131 kasus suite Terminal. 5 suite emulator NOT TESTED. Lihat docs/TEST-REPORT-P2.md.",
+  "note": "Penanda versi. Tidak berisi rahasia."
+}

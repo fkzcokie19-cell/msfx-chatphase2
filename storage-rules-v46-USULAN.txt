@@ -1,0 +1,57 @@
+// =====================================================================================================================
+// USULAN Firebase Storage Rules — MSFX Store 2.0 Stage 3 (gambar produk).  STATUS: USULAN. BELUM DITERAPKAN KE PRODUKSI.
+//
+// PENTING — INI BLOK UNTUK DIGABUNGKAN, BUKAN PENGGANTI SELURUH BERKAS.
+//   Rules Storage produksi tidak ada di repo (tidak ada storage.rules / firebase.json) sehingga isinya TIDAK DIKETAHUI. Jangan menimpa Rules produksi dengan berkas ini.
+//   Cara pakai (SETELAH Stage 3 kamu setujui): Firebase Console -> Storage -> Rules -> salin Rules yang ada sekarang -> tempel blok "MSFX STORE" di bawah
+//   DI DALAM `match /b/{bucket}/o { ... }` (di samping blok lain seperti wallpapers/{uid}) -> uji di Rules Playground -> baru Publish.
+//
+// PRASYARAT (tanpa ini unggah tidak akan berfungsi dan itu AMAN — gagal tertutup):
+//   1. Firebase Storage sudah diaktifkan di proyek (kode lama memberi catatan: butuh paket Blaze; WP_PHOTO=false menandakan Storage mungkin belum aktif).
+//   2. Aturan lintas-layanan: Rules Storage membaca Firestore (profiles/{uid}.role). Firebase meminta peran IAM "Firebase Rules Firestore Service Agent"
+//      untuk service agent Storage; Console menawarkan pemberiannya saat Rules yang memakai firestore.get() dipublikasikan. Setujui hanya saat itu.
+//   3. Variabel lingkungan Netlify STORE_UPLOAD=1 (default mati) agar tombol unggah muncul di editor admin. Saklar itu BUKAN izin; izin = Rules ini.
+//
+// KEPUTUSAN DESAIN:
+//   - Hanya path storeImages/<folder>/<berkas>.jpg. File digital privat (EA, indikator, terminal, PDF) TIDAK BOLEH disimpan di sini — path ini dapat dibaca semua
+//     member dan URL unduhannya bertoken. Hosting file digital berizin = Stage berikutnya (URL bertanda tangan dari backend), belum ada.
+//   - BACA (get): hanya pengguna login dengan email terverifikasi. Anonim DITOLAK. LIST selalu ditolak (tidak ada penelusuran folder).
+//   - TULIS: hanya FOUNDER/ADMIN (peran dibaca dari Firestore profiles/{uid}.role — sumber yang sama dengan admin() di firestore.rules, yang tidak bisa diubah klien).
+//     Hanya CREATE (nama acak, tidak boleh menimpa); UPDATE selalu ditolak; DELETE hanya admin.
+//   - Batas: nama folder 4–40 [A-Za-z0-9_-], nama berkas 8–48 [A-Za-z0-9_-] + ".jpg", ukuran 1 B – 2 MB, contentType persis image/jpeg.
+//   - Klien (editor admin) mengubah gambar jadi JPEG ≤ ~1,5 MB dan menghapus metadata EXIF sebelum unggah, jadi 2 MB cukup longgar. Backend Netlify hanya menerima
+//     rujukan "storage:storeImages/<folder>/<berkas>.jpg" (bentuk yang sama) pada produk.
+//   - Biaya: setiap unggah/hapus oleh admin = 1 pembacaan dokumen Firestore (cross-service). Pembacaan gambar oleh member tidak membaca Firestore.
+//
+// BATASAN YANG JUJUR:
+//   - Rules tidak bisa memeriksa isi byte; contentType dikirim klien. Admin tepercaya yang berniat jahat bisa mengunggah berkas non-JPEG berlabel image/jpeg. Dampaknya
+//     terbatas (tampil sebagai <img>, hanya admin yang bisa menulis). Pemeriksaan magic bytes + decode dilakukan di editor (klien), bukan di Rules.
+//   - getDownloadURL() mengembalikan URL bertoken; siapa pun yang memegang URL itu bisa membuka gambarnya tanpa login. Karena ini gambar katalog yang memang ditampilkan ke
+//     member, risikonya diterima; itu sebabnya file privat dilarang di path ini.
+//   - Belum ada pembersihan berkas yatim (gambar yang dilepas dari produk). Dihitung sebagai fitur belum selesai.
+// =====================================================================================================================
+
+// ===== MSFX STORE (v46) — mulai blok: tempel DI DALAM `match /b/{bucket}/o { ... }` =====
+    function msfxVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function msfxAdmin() {
+      return msfxVerified()
+        && firestore.exists(/databases/(default)/documents/profiles/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/profiles/$(request.auth.uid)).data.role in ['FOUNDER', 'ADMIN'];
+    }
+    match /storeImages/{folder}/{file} {
+      allow get: if msfxVerified();
+      allow list: if false;
+      allow create: if msfxAdmin()
+                    && folder.matches('^[A-Za-z0-9_-]{4,40}$')
+                    && file.matches('^[A-Za-z0-9_-]{8,48}[.]jpg$')
+                    && request.resource.size > 0
+                    && request.resource.size <= 2 * 1024 * 1024
+                    && request.resource.contentType == 'image/jpeg';
+      allow update: if false;
+      allow delete: if msfxAdmin();
+    }
+// ===== MSFX STORE (v46) — akhir blok =====
+
+// Tidak ada match lain, tidak ada catch-all, tidak ada `if true`. Path yang tidak cocok blok mana pun di Rules produksi tetap ditolak oleh Firebase (default deny).

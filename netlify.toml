@@ -1,0 +1,255 @@
+### ==========================================================================
+### MSFX ECOSYSTEM — konfigurasi Netlify (satu site, Phase 2)
+### ==========================================================================
+###
+### Site ini menyajikan DUA aplikasi dari SATU origin:
+###
+###   /            MSFX Private Chat Community  (index.html)
+###   /terminal/   MSFX Terminal Pro2           (terminal/index.html, di-iframe)
+###
+### KENAPA SATU ORIGIN — tiga alasan yang semuanya wajib, bukan preferensi:
+###
+###   1. Terminal mengirim header `X-Frame-Options: SAMEORIGIN`. iframe
+###      lintas-origin ke site Terminal yang terpisah akan DIBLOKIR browser.
+###   2. iOS Safari (ITP) mempartisi storage pihak ketiga. Firebase Auth di
+###      dalam iframe lintas-origin kehilangan IndexedDB-nya, dan login
+###      Terminal gagal DIAM-DIAM di iPhone — gejala paling mahal untuk
+###      didiagnosis belakangan.
+###   3. postMessage antar-origin menuntut pemeriksaan origin manual di kedua
+###      sisi; same-origin membuat `event.origin === location.origin` cukup.
+###
+### KENAPA FUNCTION TERMINAL DI-PREFIX `tp2-`:
+###   Nama `news` ADA DI KEDUA PROYEK dengan isi berbeda — Community: AI News
+###   Predictor; Terminal: Finnhub news feed. Tanpa prefix, satu menimpa yang
+###   lain saat deploy dan modul itu mati tanpa pesan error.
+###
+### CATATAN PENTING TENTANG CSP:
+###   CSP Terminal di-scope ke `/terminal/*`, BUKAN `/*`. Kalau dipasang ke
+###   `/*`, daftar host ketat Terminal akan memblokir host yang dipakai
+###   Community (TURN metered.ca untuk voice call, dsb.) dan merusak fitur
+###   yang sudah berjalan. Community sendiri belum punya CSP — itu kondisi
+###   yang sudah ada sebelum integrasi ini, bukan yang diperkenalkan di sini,
+###   dan sengaja TIDAK diubah di tahap ini agar perubahan bisa diuji
+###   terpisah. Lihat docs/DEPLOY-P2-NETLIFY.md §7.
+
+[build.environment]
+  NODE_VERSION = "20"
+
+### STRUKTUR FUNCTION SETELAH MIGRASI RUNTIME (18 Okt 2026)
+###
+###   netlify/functions/<nama>.mjs        entri tipis, runtime modern
+###   netlify/functions/_impl/<nama>.js   logika asli, TIDAK diubah
+###   netlify/functions/_lib/modern.mjs   adaptor Request/Response -> event
+###
+### KENAPA: function bertanda tangan `exports.handler` berjalan di Lambda
+### compatibility mode, yang membawa batas AWS "total env var <= 4096 byte".
+### Dua service account Firebase RSA 2048-bit saja sudah ±3746 byte setelah
+### dirampingkan seminimal mungkin, dan deploy 18 Okt 2026 gagal dengan:
+###
+###   Failed to create function: Your environment variables exceed the 4KB
+###   limit imposed by AWS Lambda.
+###
+### Runtime modern tidak punya batas itu, tetapi HANYA menerima ESM. Karena
+### itu yang berubah cuma lapisan terluar: isi `_impl/` sama persis dengan
+### sebelumnya kecuali kedalaman jalur require (./_lib -> ../_lib,
+### ../lib -> ../../lib), supaya suite uji yang ada tetap menguji logika yang
+### sama. Netlify mengabaikan berkas/folder berawalan garis bawah, jadi
+### `_impl/` dan `_lib/` tidak ikut terdaftar sebagai function.
+
+[functions]
+  directory = "netlify/functions"
+  # node_bundler TIDAK diset global: function Community yang sudah berjalan
+  # dibiarkan memakai perilaku bundling yang sama seperti sebelumnya.
+  #
+  # `_impl/**` dan `_lib/**` wajib ikut terbundel untuk SETIAP function,
+  # karena setiap entri .mjs mengimpor keduanya. Netlify melacak import
+  # statis secara otomatis; daftar ini jaminan eksplisitnya.
+  included_files = ["netlify/functions/_impl/**", "netlify/functions/_lib/**"]
+
+# Function Terminal + bridge: esbuild, dan `_lib/` ikut dibundel.
+# `_lib/` bukan endpoint (Netlify mengabaikan nama berawalan underscore),
+# hanya modul bersama.
+#
+# Catatan: `included_files` di sini bersifat ikat-pinggang-dan-bretel.
+# Netlify (zip-it-and-ship-it) sudah melacak `require` relatif secara
+# otomatis, jadi `_lib/**` tetap ikut terbundel walaupun pola glob
+# `"tp2-*"` di bawah tidak cocok karena perubahan perilaku Netlify.
+# Dengan kata lain: kalau glob ini suatu hari tidak berlaku, modul TIDAK
+# mati — yang hilang hanya jaminan eksplisitnya.
+# Konfigurasi per-function MENIMPA blok [functions] di atas, bukan
+# menambahinya — jadi `_impl/**` harus disebut ulang di sini. Kalau tidak,
+# function tp2-* akan terbundel tanpa implementasinya dan mati saat
+# dipanggil, bukan saat deploy.
+[functions."tp2-*"]
+  node_bundler = "esbuild"
+  included_files = ["netlify/functions/_impl/**", "netlify/functions/_lib/**"]
+
+[functions."terminal-session"]
+  node_bundler = "esbuild"
+  # netlify/lib/pem.js ikut karena bridge-mint.js me-require-nya lintas folder.
+  included_files = ["netlify/functions/_impl/**", "netlify/functions/_lib/**", "netlify/lib/pem.js"]
+
+# ---------------------------------------------------------------------------
+# Scheduler yang sudah ada — TIDAK diubah
+# ---------------------------------------------------------------------------
+
+# v34: scheduler MSFX AI News Predictor (setiap 10 menit; hanya memanggil provider bila ada event ≤24 jam)
+[functions."news-tick"]
+  schedule = "*/10 * * * *"
+
+# v47 (MSFX Store 2.0, Stage 4): proses kedaluwarsa pesanan yang tidak dibayar (mengembalikan stok; pesanan dengan bukti transfer menunggu verifikasi tidak disentuh) — tiap 15 menit
+[functions."store-expire"]
+  schedule = "*/15 * * * *"
+
+# ---------------------------------------------------------------------------
+# Header Community — SALINAN PERSIS dari v48, tidak ada yang diubah
+# ---------------------------------------------------------------------------
+
+[[headers]]
+  for = "/firebase-messaging-sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Service-Worker-Allowed = "/"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/version.json"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# v38: file Game Center (lazy) — selalu cek versi terbaru
+[[headers]]
+  for = "/game/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# v45 (MSFX Store 2.0, Stage 2): file modul Store (lazy) — selalu cek versi terbaru
+[[headers]]
+  for = "/store/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# ---------------------------------------------------------------------------
+# Header Terminal — HANYA untuk /terminal/*
+# ---------------------------------------------------------------------------
+#
+# CSP disusun dari host yang BENAR-BENAR dipakai terminal/index.html. Kalau
+# nanti menambah provider/CDN baru, host-nya harus ditambahkan di sini juga
+# atau browser akan memblokirnya (itu memang tujuannya).
+#
+# Perubahan dari CSP Terminal v2.5.0:
+#   - `frame-ancestors 'self'`  → Community (origin yang sama) boleh
+#     menampilkan Terminal di dalam iframe; situs lain tidak boleh. Ini
+#     pengganti modern X-Frame-Options dan yang dipatuhi browser baru.
+#   - sisanya identik, termasuk `frame-src` untuk widget chart TradingView
+#     (iframe di dalam iframe — diuji di P2-3).
+[[headers]]
+  for = "/terminal/*"
+  [headers.values]
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "geolocation=(), microphone=(), camera=(), payment=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Cache-Control = "no-cache"
+    Content-Security-Policy = """
+      default-src 'self'; \
+      script-src 'self' 'unsafe-inline' https://www.gstatic.com https://unpkg.com https://s3.tradingview.com https://*.tradingview.com https://apis.google.com; \
+      style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+      font-src 'self' data: https://fonts.gstatic.com; \
+      img-src 'self' data: blob: https:; \
+      connect-src 'self' https://api.gold-api.com https://fapi.binance.com https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://api.telegram.org; \
+      frame-src 'self' https://s.tradingview.com https://*.tradingview.com; \
+      frame-ancestors 'self'; \
+      object-src 'none'; \
+      base-uri 'self'; \
+      form-action 'self'
+      """
+
+# Function response: jangan pernah di-cache oleh CDN/browser. Status
+# LIVE/STALE harus akurat per request, dan respons entitlement/sesi tidak
+# boleh tersimpan di cache bersama mana pun.
+[[headers]]
+  for = "/.netlify/functions/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+# ---------------------------------------------------------------------------
+# Redirect
+# ---------------------------------------------------------------------------
+
+# v43 (Tahap 4): kode server TIDAK boleh tersaji sebagai file statis. Tanpa
+# "publish" khusus, seluruh akar repo ikut diterbitkan, termasuk
+# netlify/lib/gc-quiz-bank.js (kunci jawaban kuis resmi) dan
+# netlify/functions/_lib/* (kebijakan perizinan). force=true membuat aturan
+# ini menang atas file yang memang ada.
+# (Jalur fungsi /.netlify/functions/* berbeda dan tidak terpengaruh.)
+# Verifikasi setelah deploy: buka /deploy-check.html -> "Pelindung kode server".
+[[redirects]]
+  from = "/netlify/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+# PHASE 2: sumber Terminal yang bukan aset browser (Rules, docs, tests,
+# tools, backup) ikut terbit kalau repo di-deploy apa adanya. Blokir sama
+# seperti /netlify/*. terminal-src/ berisi firestore.rules Terminal dan
+# seluruh suite uji — tidak ada alasan menyajikannya ke publik.
+[[redirects]]
+  from = "/terminal-src/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+# PHASE 2: /terminal (tanpa garis miring) → halaman Terminal.
+[[redirects]]
+  from = "/terminal"
+  to = "/terminal/index.html"
+  status = 301
+
+# ---------- URL yang lebih enak dibaca (opsional) ----------
+# Frontend Terminal tetap memakai path /.netlify/functions/tp2-* supaya
+# kompatibel dengan pemanggilan langsung; alias di bawah hanya kenyamanan.
+[[redirects]]
+  from = "/api/tp2/quote"
+  to = "/.netlify/functions/tp2-quote"
+  status = 200
+
+[[redirects]]
+  from = "/api/tp2/cryptoquote"
+  to = "/.netlify/functions/tp2-cryptoquote"
+  status = 200
+
+[[redirects]]
+  from = "/api/tp2/news"
+  to = "/.netlify/functions/tp2-news"
+  status = 200
+
+[[redirects]]
+  from = "/api/tp2/intelfeed"
+  to = "/.netlify/functions/tp2-intelfeed"
+  status = 200
+
+[[redirects]]
+  from = "/api/tp2/fedwatch"
+  to = "/.netlify/functions/tp2-fedwatch"
+  status = 200
+
+[[redirects]]
+  from = "/api/tp2/health"
+  to = "/.netlify/functions/tp2-health"
+  status = 200

@@ -1,0 +1,9 @@
+{
+  "projectId": "ISI-id-proyek-firebase-STAGING",
+  "apiKey": "ISI-api-key-web-proyek-staging",
+  "authDomain": "ISI-id-proyek-firebase-STAGING.firebaseapp.com",
+  "storageBucket": "ISI-id-proyek-firebase-STAGING.firebasestorage.app",
+  "messagingSenderId": "ISI-angka",
+  "appId": "1:ISI-angka:web:ISI-hex",
+  "vapidKey": "ISI-kunci-web-push-proyek-staging"
+}

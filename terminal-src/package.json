@@ -1,0 +1,26 @@
+{
+  "name": "msfx-terminal-pro2",
+  "version": "2.5.0",
+  "private": true,
+  "description": "MSFX Terminal Pro2 — frontend satu file + Netlify Functions (market data, news, macro, FOMC) + Firestore Security Rules",
+  "scripts": {
+    "test": "node tests/unit/run.js && node tests/unit/role-auth.js",
+    "test:unit": "node tests/unit/run.js",
+    "test:auth": "node tests/unit/role-auth.js",
+    "test:browser": "node tests/integration/browser.js",
+    "test:lint-rules": "node tests/rules/lint.js",
+    "test:rules": "firebase emulators:exec --only firestore --project msfx-terminal-pro2 \"node tests/rules/run.js\"",
+    "test:secrets": "node tests/unit/secret-scan.js",
+    "test:integration": "node tests/integration/providers.js",
+    "dev": "netlify dev",
+    "rules:deploy": "firebase deploy --only firestore:rules --project msfx-terminal-pro2"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.13.0",
+    "firebase-tools": "^13.23.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

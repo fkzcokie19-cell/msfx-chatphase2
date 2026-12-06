@@ -1,0 +1,36 @@
+{
+  "scannedAt": "2026-10-17T02:59:52.997Z",
+  "htmlLines": 18399,
+  "findings": [
+    {
+      "level": "INFO",
+      "category": "helper-senama",
+      "message": "6 nama helper const/let dipakai di beberapa blok berbeda",
+      "detail": "clamp(2x), iconOf(2x), arrow(2x), chip(2x), add(2x), chg(3x) — block scope, sah. Tabrakan nyata akan jadi SyntaxError di syntax-check.js."
+    },
+    {
+      "level": "WARN",
+      "category": "elemen-yatim",
+      "message": "29 elemen ber-id tidak dirujuk JS maupun CSS",
+      "detail": "sideNav:1688, aiMarketBiasCard:1857, xauBiasPanel:1864, dashWidgetRow:1887, dashLunarWidget:1899, dwLunarEmoji:1902, aisigStyleTabs:1971, sigFilterTabs:1996, chatQuickPrompts:2056, gsmNowLabel:2241, screenCatTabs:2276, screenTrendTabs:2283, volscanCatTabs:2300, volscanSortTabs:2308, volaCatTabs:2328, volaSortTabs:2336, msCatTabs:2355, breadthCatTabs:2386, saSessionTabs:2423, vpToolbar:2482, vwapToolbar:2514, derivOverviewPanel:2711, derivLiqHeatmap:2791, lunarHeroCard:2971, fundFeedStatus:3232, fwRefreshChip:3261, calImportanceTabs:3379, chatForm:3862, msfx-intel:18124"
+    },
+    {
+      "level": "INFO",
+      "category": "fetch-melempar",
+      "message": "2 fetch tanpa guard lokal tapi fungsinya sengaja melempar error",
+      "detail": "fetchQuote():4400, fetchTwelveDataQuote():4588 — sah ASALKAN pemanggil punya try/catch (sudah diverifikasi manual)."
+    },
+    {
+      "level": "INFO",
+      "category": "nilai-awal",
+      "message": "Array nilai awal \"markets\" di baris 4084",
+      "detail": "Sah SELAMA badge status menyatakan OFFLINE/AWAITING sebelum fetch pertama berhasil — diuji di tests/integration/browser.js §5b."
+    },
+    {
+      "level": "INFO",
+      "category": "gating",
+      "message": "Inventaris referensi gating",
+      "detail": "{\"isPremiumUser(\":2,\"hasFeature(\":4,\"applyPremiumUI(\":5,\"autoSigLockWrap\":2,\"MSFX_ENTITLEMENT\":72,\"is-locked\":3,\"Full Access\":0}"
+    }
+  ]
+}

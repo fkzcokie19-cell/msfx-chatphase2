@@ -1,0 +1,37 @@
+LINT FIRESTORE RULES — firestore.rules
+  357 baris, 12 blok match, 32 pernyataan allow
+
+A. STRUKTUR DASAR
+  ✓ rules_version = '2'
+  ✓ kurung kurawal seimbang
+  ✓ ada catch-all default deny di akhir
+  ✓ setiap blok match punya allow atau match bersarang
+
+B. POLA BERBAHAYA
+  ✓ tidak ada `allow ...: if true`
+  ✓ tidak ada allow-all berbasis "sekadar login"
+  ✓ tidak ada operasi tulis yang hanya butuh login tanpa syarat lain
+  ✓ tidak ada `if false` pada operasi baca milik sendiri (salah ketik umum)
+
+C. PERLINDUNGAN DATA SENSITIF
+  ✓ users/{uid}/private (token Telegram) hanya untuk pemilik
+  ✓ koleksi users tidak bisa di-list oleh non-admin
+  ✓ field kritis terkunci pada update oleh pemilik
+  ✓ role tidak bisa diangkat ke admin dari aplikasi
+  ✓ admin tidak bisa mengubah role dirinya sendiri
+  ✓ pendaftaran tidak bisa langsung jadi admin/premium
+  ✓ chat komunitas mencegah penyamaran uid
+  ✓ news_events hanya bisa ditulis admin
+  ✓ content_research: draft tidak bocor ke member
+
+D. KONSISTENSI DENGAN APLIKASI
+  ✓ setiap koleksi yang dipakai aplikasi punya aturan
+  ✓ tidak ada aturan untuk koleksi yang tidak dipakai (aturan yatim)
+
+====================================================================
+LINT RULES — 19 lulus, 0 gagal, 0 peringatan
+====================================================================
+
+CATATAN: lint ini TIDAK membuktikan Rules benar. Verifikasi perilaku
+sesungguhnya memerlukan emulator: `npm install && npm run test:rules`
+(60+ kasus di tests/rules/run.js). Lihat docs/RULES_CHECKLIST.md.

@@ -1,0 +1,58 @@
+
+A. KEBIJAKAN ENTITLEMENT (_lib/entitlements.js)
+  ✓ peringkat role: member < premium < vip < admin
+  ✓ role "disabled" tidak pernah memenuhi apa pun
+  ✓ role tak dikenal diperlakukan sebagai member (bukan ditolak diam-diam jadi admin)
+  ✓ grant: member TIDAK dapat ai_auto_signal, premium dapat
+  ✓ grant: market_data terbuka untuk member, admin_panel tidak
+
+B. VERIFIKASI ID TOKEN (_lib/auth.js) — tanda tangan sungguhan
+  ✓ token sah terverifikasi
+  ✓ alg "none" DITOLAK
+  ✓ alg HS256 (symmetric) DITOLAK
+  ✓ token ditandatangani kunci lain DITOLAK  [pemalsuan]
+  ✓ payload diubah setelah ditandatangani DITOLAK  [pemalsuan]
+  ✓ audience project lain DITOLAK
+  ✓ issuer salah DITOLAK
+  ✓ token kedaluwarsa DITOLAK
+  ✓ iat di masa depan DITOLAK
+  ✓ kid tidak dikenal DITOLAK
+  ✓ tanpa FIREBASE_PROJECT_ID di mana pun → not_configured (fail closed)
+
+C. PENENTUAN ROLE (_lib/auth.js resolveRole)
+  ✓ custom claim role=premium dipakai, sumber custom_claim
+  ✓ tanpa claim → role dari Firestore users/{uid}.role
+  ✓ isAdmin:true lama tetap dihormati → admin
+  ✓ dokumen tanpa role → member (default, bukan premium)
+  ✓ akun disabled → role disabled
+  ✓ Firestore gagal dibaca → member + peringatan (FAIL CLOSED)
+  ✓ claim role ngawur ("superadmin") diabaikan, jatuh ke Firestore  [pemalsuan]
+
+D. GATING ENDPOINT (guard + requireFeature)
+  ✓ BELUM LOGIN: tanpa Authorization → 401 no_token
+  ✓ BELUM LOGIN: token sampah → 401
+  ✓ MEMBER: entitlement menolak ai_auto_signal
+  ✓ PREMIUM: entitlement memberi ai_auto_signal
+  ✓ VIP: dapat semua fitur premium, tetap bukan admin
+  ✓ ADMIN: dapat admin_panel
+  ✓ DISABLED: ditolak 403 walau role premium
+  ✓ PEMALSUAN: role dikirim lewat query string diabaikan
+  ✓ PEMALSUAN: header X-Role / X-Premium diabaikan
+
+E. ENDPOINT DATA — bukan lagi open proxy
+  ✓ quote TANPA token → 401 (dulu terbuka untuk siapa pun)
+  ✓ quote DENGAN token member → lolos ke jalur data
+  ✓ intelfeed TANPA token → 401
+  ✓ fedwatch TANPA token → 401
+  ✓ news TANPA token → 401
+  ✓ health TETAP publik (diagnostik), tanpa membocorkan nilai env
+  ✓ REQUIRE_AUTH=false membuka gerbang DAN dilaporkan sebagai peringatan
+
+F. KEBOCORAN & KETAHANAN
+  ✓ respons entitlement tidak memuat ID token maupun env var
+  ✓ pesan 403 menyebut role yang dibutuhkan, bukan detail internal
+  ✓ requireFeature untuk fitur tak dikenal → 500, bukan diloloskan
+
+====================================================================
+UJI ROLE & AUTENTIKASI — 42 lulus, 0 gagal
+====================================================================
