@@ -36,6 +36,12 @@ itu menjadi `false`, lalu deploy. Tidak ada perubahan lain yang perlu.
 
 ## A. Deploy berkas (semua bagian)
 
+0. **Catatan alamat.** Alamat utama Community adalah **`https://msfx-chatphase2.netlify.app`**,
+   auto-deploy dari branch `main` repo ini. Site lama `msfxchatcenter.netlify.app` masih v48 dan
+   tidak tersambung ke repo ini. Tidak ada alamat yang tertanam di kode (diverifikasi: tidak ada
+   kemunculan alamat lama; `sendEmailVerification` tanpa `continueUrl`; `start_url` manifest
+   relatif `"./"`), jadi pindah alamat tidak memerlukan perubahan kode. Login memakai
+   email/password, yang tidak dibatasi daftar Authorized domains Firebase, jadi login tetap jalan.
 1. Ekstrak ZIP v49 ke folder kerja Anda, atau tarik branch-nya.
 2. Deploy ke **staging** dulu kalau memungkinkan, dan jalankan `docs/DEPLOY-P2-NETLIFY.md` §5
    seperti biasa — v49 tidak mengubah `netlify.toml`, jadi seluruh header, scheduler, dan
@@ -63,15 +69,25 @@ itu menjadi `false`, lalu deploy. Tidak ada perubahan lain yang perlu.
    * **App name** — bebas, mis. `MSFX Music Room`
    * **App description** — bebas, mis. `Pencarian lagu untuk Music Room MSFX Trade Circle`
    * **Redirect URI** — **wajib diisi formulirnya**, walaupun v49 TIDAK memakainya (kita pakai
-     *Client Credentials*, bukan login pengguna Spotify). Isi dengan URL situs Community Anda,
-     mis. `https://msfxchatcenter.netlify.app/`. Spotify **tidak lagi menerima** `localhost`.
+     *Client Credentials*, bukan login pengguna Spotify) — nilainya sama sekali tidak dipakai,
+     yang penting formulirnya menerima. Isi `https://msfx-chatphase2.netlify.app/callback`.
+     Spotify **tidak lagi menerima** `localhost`.
+     **Jangan lupa tekan tombol `Add`** di ujung kolom sampai URI-nya muncul sebagai baris di
+     bawahnya — kalau hanya diketik lalu langsung Save, pembuatan app GAGAL tanpa pesan yang jelas.
+   * Nama app **jangan pakai spasi** (mis. `MSFXMusicRoom`). Nama berspasi bisa membuat pembuatan
+     app gagal tanpa ditandai sebagai error.
    * **Website** — opsional, boleh dikosongkan
    * **Which API/SDKs are you planning to use?** — centang **Web API** saja. Jangan centang
      Web Playback SDK: pemutaran kita lewat Embed, yang tidak perlu didaftarkan.
    * Centang persetujuan Developer Terms of Service → **Save**
 3. Buka app itu → **Settings** → **Client ID** langsung terlihat; **Client Secret** muncul setelah
    menekan **View client secret**.
-4. Netlify → project Community → **Project configuration → Environment variables** → **Add a variable**:
+4. Netlify → **project yang menyajikan v49** → **Project configuration → Environment variables** →
+   **Add a variable**:
+
+   > Alamat utama Community adalah **`msfx-chatphase2.netlify.app`** (auto-deploy dari repo ini).
+   > Env var HARUS dipasang di project Netlify itu. Dipasang di project lain — mis. site lama
+   > `msfxchatcenter` yang masih v48 — tidak berpengaruh, function tetap membalas `503`.
    * `SPOTIFY_CLIENT_ID`
    * `SPOTIFY_CLIENT_SECRET`
 
