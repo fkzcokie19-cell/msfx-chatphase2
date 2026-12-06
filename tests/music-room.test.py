@@ -29,6 +29,8 @@ MRC = read("music/mr.css")
 IDX = read("index.html")
 FN = read("netlify/functions/_impl/spotify.js")
 PROP = read("firestore-rules-v49-MUSIC-USULAN.txt")
+PROP51 = read("firestore-rules-v51-MUSIC-USULAN.txt")
+V50 = read("firestore-rules-v50-USULAN.txt")
 LIVE = read("firestore.rules")
 
 # ---------- A. tidak ada audio ----------
@@ -87,6 +89,20 @@ ok("allow update: if false;" in PROP.split("match /musicRooms/{rid}/queue/{qid} 
 live_body = [l for l in LIVE.replace("\r\n", "\n").split("\n") if l.strip()]
 missing = [l for l in live_body if l not in PROP]
 ok(not missing, "D9 seluruh baris Rules aktif tetap ada di usulan (tidak ada aturan lama yang diubah/dihapus): %d baris hilang" % len(missing))
+
+# D10-D14: berkas v51-MUSIC = v50 USULAN + blok Music, TANPA kehilangan apa pun.
+# Ini penjaga terhadap kesalahan nyata yang nyaris terjadi: berkas v49-MUSIC dibangun di atas
+# firestore.rules repo, yang ternyata lebih tua daripada Rules Founder. Menempelkannya akan
+# mencabut mention v48, tingkatan role v50, dan /callPrefs v51 yang sedang berjalan.
+v50_missing = [l for l in V50.replace("\r\n", "\n").split("\n") if l.strip() and l not in PROP51]
+ok(not v50_missing, "D10 seluruh baris v50 USULAN tetap ada di v51-MUSIC: %d baris hilang" % len(v50_missing))
+ok("match /musicRooms/{rid}" in PROP51 and "match /musicRooms/{rid}/queue/{qid}" in PROP51,
+   "D11 v51-MUSIC memuat blok Music Room")
+for _k in ["mentItemOk", "premiumPlus()", "canEnter(r)", "match /callPrefs/{uid}", "rtOk("]:
+    ok(_k in PROP51, "D12 v51-MUSIC mempertahankan aturan yang sudah berjalan: %s" % _k)
+ok(PROP51.count("{") == PROP51.count("}"), "D13 kurung v51-MUSIC seimbang")
+ok("JANGAN PAKAI BERKAS INI KALAU Rules Anda SUDAH v50" in PROP,
+   "D14 berkas v49-MUSIC yang lebih tua diberi peringatan agar tidak salah dipakai")
 
 # ---------- E. Rules aktif tidak disentuh ----------
 ok("musicRooms" not in LIVE, "E1 firestore.rules AKTIF belum memuat musicRooms (fitur menunggu persetujuan)")

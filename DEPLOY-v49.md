@@ -113,7 +113,21 @@ termasuk di pesan error.
 
 ### B-2. Deploy Rules Music Room
 
-Berkas: **`firestore-rules-v49-MUSIC-USULAN.txt`**
+**Berkas yang dipakai tergantung Rules yang SEDANG AKTIF di Console Anda.**
+
+Buka Firebase Console → Firestore → **Rules**, dan baca **baris pertama** di sana:
+
+| Baris pertama di Console | Pakai berkas |
+|---|---|
+| menyebut **v50** | **`firestore-rules-v51-MUSIC-USULAN.txt`** |
+| menyebut versi lain / tidak yakin | **berhenti** — salin isi Console itu dan kirim ke Claude |
+
+Jangan pernah menempel Rules yang lebih tua daripada yang sedang aktif: aturan yang sudah
+berjalan akan tercabut tanpa peringatan. Berkas `firestore-rules-v49-MUSIC-USULAN.txt`
+dibangun di atas `firestore.rules` repo yang ternyata lebih tua, jadi ia hanya benar bila
+Console Anda memang masih di versi itu.
+
+Berkas: **`firestore-rules-v51-MUSIC-USULAN.txt`** (= v50 USULAN Anda + blok Music Room)
 
 Isinya = `firestore.rules` yang **sekarang aktif**, ditambah satu blok `musicRooms` di bagian bawah.
 **Tidak ada satu aturan lama pun yang diubah, dihapus, atau diperlonggar** — ini diverifikasi

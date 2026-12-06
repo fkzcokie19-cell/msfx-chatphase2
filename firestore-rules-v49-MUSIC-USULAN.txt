@@ -1,3 +1,12 @@
+// !!! JANGAN PAKAI BERKAS INI KALAU Rules Anda SUDAH v50 — PAKAI firestore-rules-v51-MUSIC-USULAN.txt !!!
+// ============================================================================
+// Berkas ini dibangun di atas `firestore.rules` yang ada di repo. Belakangan diketahui
+// Rules Founder sudah lebih maju daripada itu (v50). Menempel berkas ini di atas v50
+// akan MENGHAPUS: validasi mention berbasis UID (v48), tingkatan role premiumPlus()/
+// canEnter() beserta PREMIUM/PRIVATE/PRIORITY, dan preferensi nada dering /callPrefs (v51).
+// Berkas ini hanya benar bila Rules yang AKTIF di Console memang sama dengan
+// `firestore.rules` di repo. Kalau ragu, salin isi Console dan minta disusunkan ulang.
+// ============================================================================
 // MSFX Firestore Rules v49-MUSIC (USULAN — BELUM DI-DEPLOY; butuh persetujuan Founder)
 // ============================================================================
 // ISI: firestore.rules yang SEKARANG AKTIF, ditambah SATU blok baru di bagian bawah
