@@ -69,12 +69,21 @@ const json = (code, obj, extra) => ({
 
 /* Client Credentials: token aplikasi (bukan token pengguna Spotify). Cukup untuk METADATA/pencarian,
    dan memang TIDAK bisa dipakai memutar audio — itu konsisten dengan desain di atas. */
+/* Kegagalan DIBERI LABEL per langkah. Tanpa ini, setiap masalah tampil sebagai "Spotify tidak
+   terjangkau" dan tidak ada cara memisahkan habis waktu, DNS/TLS gagal, atau Spotify menolak —
+   padahal perbaikannya berbeda-beda. Label hanya memuat nama galat dan kode status HTTP:
+   keduanya tidak membocorkan apa pun tentang kredensial. */
+function stepErr(code, why) { const e = new Error(why); e.code = code; e.why = why; return e; }
+
 async function appToken() {
   if (tok && tok.exp > Date.now() + 60000) return tok.access;
-  const id = process.env.SPOTIFY_CLIENT_ID, sec = process.env.SPOTIFY_CLIENT_SECRET;
-  if (!id || !sec) { const e = new Error("not_configured"); e.code = "not_configured"; throw e; }
-  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 8000);
-  let r, j;
+  // Nilai env var di-trim: menempel lewat UI sering ikut membawa spasi atau baris baru di ujung,
+  // dan itu membuat Spotify menolak kredensial yang sebenarnya benar.
+  const id = String(process.env.SPOTIFY_CLIENT_ID || "").trim();
+  const sec = String(process.env.SPOTIFY_CLIENT_SECRET || "").trim();
+  if (!id || !sec) throw stepErr("not_configured", "no_env");
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 12000);
+  let r;
   try {
     r = await fetch("https://accounts.spotify.com/api/token", {
       method: "POST", signal: ctrl.signal,
@@ -84,16 +93,18 @@ async function appToken() {
       },
       body: "grant_type=client_credentials",
     });
-    j = await r.json();
   } catch (e) {
-    clearTimeout(t); const err = new Error("token_unreachable"); err.code = "provider"; throw err;
+    clearTimeout(t);
+    const nm = (e && e.name) || "Error";
+    throw stepErr("provider", nm === "AbortError" ? "token_timeout" : "token_net_" + nm);
   }
   clearTimeout(t);
+  let j = null;
+  try { j = JSON.parse(await r.text()); } catch (e) { j = null; }   // Spotify kadang membalas HTML saat diblokir
   if (!r.ok || !j || typeof j.access_token !== "string") {
-    // Pesan Spotify TIDAK diteruskan mentah: kalau kredensial salah, pesannya bisa menyebut client id.
-    const err = new Error("token_rejected");
-    err.code = r.status === 400 || r.status === 401 ? "bad_credentials" : "provider";
-    throw err;
+    // Pesan Spotify TIDAK diteruskan mentah: kalau kredensial salah, isinya bisa menyebut client id.
+    if (r.status === 400 || r.status === 401) throw stepErr("bad_credentials", "token_http_" + r.status);
+    throw stepErr("provider", j ? "token_http_" + r.status : "token_body_" + r.status);
   }
   tok = { access: j.access_token, exp: Date.now() + Math.max(60, Number(j.expires_in) || 3600) * 1000 };
   return tok.access;
@@ -164,13 +175,13 @@ exports.handler = async (event) => {
       error: "Kredensial Spotify ditolak. Periksa Client ID dan Client Secret di Netlify.",
     });
     fails.set(key, Date.now() + FAIL_MS);
-    return json(502, { ok: false, error: "Spotify tidak terjangkau." });
+    return json(502, { ok: false, code: e.why || "token_fail", error: "Spotify tidak terjangkau saat meminta token (" + (e.why || "?") + ")." });
   }
 
   // --- pencarian -----------------------------------------------------------
   let r, j;
   try {
-    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 8000);
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 12000);
     r = await fetch(
       "https://api.spotify.com/v1/search?type=track&market=" + MARKET +
       "&limit=" + limit + "&q=" + encodeURIComponent(q),
@@ -181,7 +192,9 @@ exports.handler = async (event) => {
   } catch (e) {
     fails.set(key, Date.now() + FAIL_MS);
     if (hit) return json(200, Object.assign({}, hit.body, { cached: true, stale: true }));
-    return json(502, { ok: false, error: "Spotify tidak terjangkau." });
+    const nm = (e && e.name) || "Error";
+    const why = nm === "AbortError" ? "search_timeout" : "search_net_" + nm;
+    return json(502, { ok: false, code: why, error: "Spotify tidak terjangkau saat mencari lagu (" + why + ")." });
   }
 
   if (r.status === 401) { tok = null; fails.set(key, Date.now() + 5000); return json(503, { ok: false, error: "Sesi Spotify kedaluwarsa. Coba lagi." }); }
@@ -194,7 +207,7 @@ exports.handler = async (event) => {
   if (!r.ok || !j || !j.tracks || !Array.isArray(j.tracks.items)) {
     fails.set(key, Date.now() + FAIL_MS);
     if (hit) return json(200, Object.assign({}, hit.body, { cached: true, stale: true }));
-    return json(502, { ok: false, error: "Spotify menolak permintaan." });
+    return json(502, { ok: false, code: "search_http_" + r.status, error: "Spotify menolak pencarian (HTTP " + r.status + ")." });
   }
 
   const body = { ok: true, q, tracks: j.tracks.items.filter(t => t && t.id).map(shape), ts: Date.now() };

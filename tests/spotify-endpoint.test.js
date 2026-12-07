@@ -41,8 +41,12 @@ function installFetch() {
   global.fetch = async (url, init) => {
     const u = String(url);
     calls.push(u);
+    // text() ikut disediakan: jalur token membaca text() lalu JSON.parse, supaya balasan HTML
+    // (mis. saat Spotify memblokir) tidak terbaca sebagai galat jaringan yang menyesatkan.
     const res = (status, obj, headers) => ({
-      ok: status >= 200 && status < 300, status, json: async () => obj,
+      ok: status >= 200 && status < 300, status,
+      json: async () => obj,
+      text: async () => (typeof obj === "string" ? obj : JSON.stringify(obj)),
       headers: { get: (k) => (headers || {})[String(k).toLowerCase()] || null },
     });
     if (u.includes("identitytoolkit")) {
@@ -140,6 +144,20 @@ const leaks = (r) => JSON.stringify(r).includes(SECRET) || JSON.stringify(r).inc
     ok(r3.code === 502 && !leaks(r3.body), "F3 provider tak terjangkau -> 502 tanpa membocorkan kredensial");
     mode = { search: "garbage" }; const fn3 = fresh();
     ok((await call(fn3, "respons aneh")).code === 502, "F4 respons tidak berbentuk -> 502 (bukan daftar kosong yang menyesatkan)"); }
+
+  // ---- F2. label langkah pada kegagalan (supaya bisa dibedakan saat memperbaiki) ----
+  { calls = []; mode = { token: "down" }; const fn = fresh();
+    const r = await call(fn, "token mati");
+    ok(r.code === 502 && typeof r.body.code === "string" && r.body.code.indexOf("token_") === 0,
+      "F5 gagal di langkah token diberi label token_* (dapat: " + r.body.code + ")");
+    ok(!leaks(r.body), "F6 label langkah tidak membocorkan kredensial");
+    mode = { search: "down" }; const fn2 = fresh();
+    const r2 = await call(fn2, "pencarian mati");
+    ok(r2.body.code && r2.body.code.indexOf("search_") === 0,
+      "F7 gagal di langkah pencarian diberi label search_* (dapat: " + r2.body.code + ")");
+    mode = { search: "garbage" }; const fn3 = fresh();
+    const r3 = await call(fn3, "balasan aneh");
+    ok(r3.body.code === "search_http_200", "F8 balasan tidak berbentuk diberi label beserta status HTTP"); }
 
   // ---- G. kredensial salah ----
   { calls = []; mode = { token: "bad" }; const fn = fresh();
