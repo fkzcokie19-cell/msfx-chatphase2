@@ -22,7 +22,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("PASS " + m); } else { fail+
 
 const SECRET = "SECRET-SPOTIFY-JANGAN-BOCOR-98765";
 const CLIENT = "CLIENT-ID-SPOTIFY-55555";
-let calls, mode, realFetch;
+let calls, mode, realFetch, hdrs = [];
 
 function fresh() {
   delete require.cache[require.resolve(FN)];
@@ -41,6 +41,7 @@ function installFetch() {
   global.fetch = async (url, init) => {
     const u = String(url);
     calls.push(u);
+    if (u.includes("spotify.com")) hdrs.push((init && init.headers) || {});
     // text() ikut disediakan: jalur token membaca text() lalu JSON.parse, supaya balasan HTML
     // (mis. saat Spotify memblokir) tidak terbaca sebagai galat jaringan yang menyesatkan.
     const res = (status, obj, headers) => ({
@@ -113,7 +114,7 @@ const leaks = (r) => JSON.stringify(r).includes(SECRET) || JSON.stringify(r).inc
     ok(r.statusCode === 405, "C3 selain GET -> 405"); }
 
   // ---- D. pencarian berhasil & bentuk data ----
-  { calls = []; mode = {}; const fn = fresh();
+  { calls = []; hdrs = []; mode = {}; const fn = fresh();
     const r = await call(fn, "Lagu Uji");
     ok(r.code === 200 && r.body.ok === true && r.body.tracks.length === 2, "D1 pencarian berhasil -> 2 lagu (entri null dibuang)");
     const t = r.body.tracks[0];
@@ -123,7 +124,13 @@ const leaks = (r) => JSON.stringify(r).includes(SECRET) || JSON.stringify(r).inc
     ok(t.url === "https://open.spotify.com/track/abc123" && t.ms === 214000 && t.explicit === false, "D4 tautan Spotify, durasi, dan penanda explicit ikut");
     ok(t.hasPreview === true && !("preview_url" in t) && !JSON.stringify(r.body).includes("p.scdn.co"),
       "D5 preview_url TIDAK diteruskan ke klien (hanya penanda hasPreview) -> audio hanya bisa lewat Embed resmi");
-    ok(!leaks(r.body), "D6 respons sukses tidak memuat Client ID maupun Secret"); }
+    ok(!leaks(r.body), "D6 respons sukses tidak memuat Client ID maupun Secret");
+    // D7-D8: setiap permintaan ke Spotify menyatakan ingin JSON dan menyebut dirinya.
+    // Tanpa Accept, galat bisa kembali sebagai HTML dan muncul di sisi kita sebagai SyntaxError tanpa petunjuk.
+    ok(hdrs.length >= 2 && hdrs.every(h => h.Accept === "application/json"),
+      "D7 permintaan token DAN pencarian sama-sama menyatakan Accept: application/json");
+    ok(hdrs.every(h => typeof h["User-Agent"] === "string" && h["User-Agent"].indexOf("MSFX") === 0),
+      "D8 setiap permintaan menyertakan User-Agent yang jelas"); }
 
   // ---- E. cache bersama (hemat kuota) ----
   { calls = []; mode = {}; const fn = fresh();

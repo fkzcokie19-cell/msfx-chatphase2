@@ -38,6 +38,13 @@ const MAX_LIMIT = 10;
 const CACHE_MS = 10 * 60 * 1000;       // metadata lagu praktis tidak berubah; cache lama = hemat kuota
 const FAIL_MS = 45 * 1000;             // setelah provider gagal, jangan tembak lagi secepat itu
 const MARKET = "ID";                   // ketersediaan & pratinjau mengikuti pasar Indonesia
+// User-Agent yang jelas + Accept JSON. Dua-duanya sengaja dinyatakan:
+//   * Tanpa Accept, sebagian lapisan di depan API membalas halaman HTML saat terjadi galat,
+//     dan itu muncul di sisi kita sebagai SyntaxError tanpa petunjuk apa pun.
+//   * Permintaan tanpa User-Agent yang berarti kadang disaring sebagai lalu lintas bot.
+// Tidak ada yang rahasia di sini: hanya nama aplikasi.
+const UA = "MSFXMusicRoom/1.0 (+https://msfx-chatphase2.netlify.app)";
+const JSON_HEADERS = { Accept: "application/json", "User-Agent": UA };
 
 const cache = new Map();               // kueri ternormalisasi -> { body, exp }
 const fails = new Map();               // kueri ternormalisasi -> exp
@@ -87,10 +94,10 @@ async function appToken() {
   try {
     r = await fetch("https://accounts.spotify.com/api/token", {
       method: "POST", signal: ctrl.signal,
-      headers: {
+      headers: Object.assign({
         "Content-Type": "application/x-www-form-urlencoded",
         Authorization: "Basic " + Buffer.from(id + ":" + sec).toString("base64"),
-      },
+      }, JSON_HEADERS),
       body: "grant_type=client_credentials",
     });
   } catch (e) {
@@ -189,7 +196,7 @@ exports.handler = async (event) => {
     r = await fetch(
       "https://api.spotify.com/v1/search?type=track&market=" + MARKET +
       "&limit=" + limit + "&q=" + encodeURIComponent(q),
-      { signal: ctrl.signal, headers: { Authorization: "Bearer " + access } }
+      { signal: ctrl.signal, headers: Object.assign({ Authorization: "Bearer " + access }, JSON_HEADERS) }
     );
     clearTimeout(t);
   } catch (e) {
