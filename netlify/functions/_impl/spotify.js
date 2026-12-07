@@ -179,7 +179,11 @@ exports.handler = async (event) => {
   }
 
   // --- pencarian -----------------------------------------------------------
-  let r, j;
+  // PENGAMBILAN dan PEMBACAAN BADAN dipisah dengan sengaja. Digabung, balasan yang bukan JSON
+  // (badan kosong atau halaman HTML) melempar SyntaxError dari dalam try yang sama dan tertangkap
+  // sebagai "galat jaringan" — kode status HTTP-nya hilang, padahal justru itu yang menjelaskan
+  // apa yang terjadi. Itu persis yang menyembunyikan sebab kegagalan sebelumnya.
+  let r;
   try {
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 12000);
     r = await fetch(
@@ -188,13 +192,25 @@ exports.handler = async (event) => {
       { signal: ctrl.signal, headers: { Authorization: "Bearer " + access } }
     );
     clearTimeout(t);
-    j = await r.json();
   } catch (e) {
     fails.set(key, Date.now() + FAIL_MS);
     if (hit) return json(200, Object.assign({}, hit.body, { cached: true, stale: true }));
     const nm = (e && e.name) || "Error";
     const why = nm === "AbortError" ? "search_timeout" : "search_net_" + nm;
     return json(502, { ok: false, code: why, error: "Spotify tidak terjangkau saat mencari lagu (" + why + ")." });
+  }
+
+  let raw = "", j = null;
+  try { raw = await r.text(); } catch (e) { raw = ""; }
+  try { j = raw ? JSON.parse(raw) : null; } catch (e) { j = null; }
+  if (j === null) {
+    // Badan balasan Spotify TIDAK memuat kredensial kita (hanya pesan galat milik mereka), jadi
+    // cuplikan pendeknya aman ditampilkan dan sangat menentukan saat menelusuri masalah.
+    fails.set(key, Date.now() + FAIL_MS);
+    if (hit) return json(200, Object.assign({}, hit.body, { cached: true, stale: true }));
+    const peek = raw.replace(/\s+/g, " ").slice(0, 70);
+    return json(502, { ok: false, code: "search_body_" + r.status,
+      error: "Spotify membalas bukan JSON (HTTP " + r.status + (raw ? ", isi: " + peek : ", badan kosong") + ")." });
   }
 
   if (r.status === 401) { tok = null; fails.set(key, Date.now() + 5000); return json(503, { ok: false, error: "Sesi Spotify kedaluwarsa. Coba lagi." }); }

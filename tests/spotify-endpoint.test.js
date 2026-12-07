@@ -63,6 +63,11 @@ function installFetch() {
       if (mode.search === "429") return res(429, { error: { status: 429 } }, { "retry-after": "17" });
       if (mode.search === "down") throw new Error("ETIMEDOUT");
       if (mode.search === "garbage") return res(200, { nope: true });
+      if (mode.search === "html") return { ok: false, status: 403, json: async () => { throw new SyntaxError("Unexpected token <"); },
+        text: async () => "<html><head><title>403 Forbidden</title></head><body>no</body></html>",
+        headers: { get: () => null } };
+      if (mode.search === "empty") return { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); },
+        text: async () => "", headers: { get: () => null } };
       return res(200, { tracks: { items: [TRACK("abc123", "Lagu Pertama"), TRACK("def456", "Lagu Kedua"), null] } });
     }
     throw new Error("host tak terduga di uji: " + u);
@@ -158,6 +163,19 @@ const leaks = (r) => JSON.stringify(r).includes(SECRET) || JSON.stringify(r).inc
     mode = { search: "garbage" }; const fn3 = fresh();
     const r3 = await call(fn3, "balasan aneh");
     ok(r3.body.code === "search_http_200", "F8 balasan tidak berbentuk diberi label beserta status HTTP"); }
+
+  // ---- F3. balasan bukan JSON HARUS menyebut status HTTP, bukan menyamar jadi galat jaringan ----
+  // Ini kegagalan nyata yang sempat terjadi di produksi: Spotify membalas badan bukan-JSON,
+  // r.json() melempar SyntaxError di dalam try pengambilan, dan statusnya hilang.
+  { mode = { search: "html" }; const fn = fresh();
+    const r = await call(fn, "balasan html");
+    ok(r.body.code === "search_body_403", "F9 balasan HTML -> search_body_403 (status terbaca, bukan search_net_SyntaxError)");
+    ok(String(r.body.error).indexOf("403") >= 0, "F10 pesan menyebut status HTTP-nya");
+    ok(!leaks(r.body), "F11 cuplikan badan tidak membocorkan kredensial");
+    mode = { search: "empty" }; const fn2 = fresh();
+    const r2 = await call(fn2, "badan kosong");
+    ok(r2.body.code === "search_body_200" && String(r2.body.error).indexOf("badan kosong") >= 0,
+      "F12 badan kosong dilaporkan apa adanya beserta statusnya"); }
 
   // ---- G. kredensial salah ----
   { calls = []; mode = { token: "bad" }; const fn = fresh();
