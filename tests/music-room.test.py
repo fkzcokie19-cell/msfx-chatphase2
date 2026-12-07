@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-# Uji STATIS MSFX MUSIC ROOM (v49) — penjaga janji-janji yang tidak boleh dilanggar diam-diam.
+# Uji STATIS MSFX MUSIC ROOM (v50) — penjaga janji-janji yang tidak boleh dilanggar diam-diam.
 #
 # Yang dijaga suite ini:
-#   A. Tidak ada AUDIO Spotify yang disimpan, di-proxy, atau diputar di luar Embed resmi.
-#   B. Client Secret Spotify tidak pernah muncul di berkas yang dikirim ke browser.
+#   A. Tidak ada AUDIO yang disimpan, di-proxy, atau diekstrak; pemutaran HANYA lewat IFrame
+#      Player YouTube resmi, dan kotaknya tidak disembunyikan (ketentuan YouTube).
+#   B. YOUTUBE_API_KEY tidak pernah muncul di berkas yang dikirim ke browser.
 #   C. Modul musik tidak menyentuh Firebase sendiri — hanya lewat jembatan window.MSFX_MRX.
 #   D. Rules usulan ada, tidak mengubah satu baris pun aturan lama, dan membatasi room ke daftar tetap.
 #   E. firestore.rules yang AKTIF tidak disentuh (fitur ini menunggu persetujuan, tidak diam-diam dipasang).
 #   F. Kuota Spark dijaga: tidak ada denyut posisi per detik yang menulis ke Firestore.
 #
-# BUKAN uji Firebase/Spotify/perangkat nyata. Semua pemeriksaan statis atas isi berkas.
+# BUKAN uji Firebase/YouTube/perangkat nyata. Semua pemeriksaan statis atas isi berkas.
 # Jalankan: python3 tests/music-room.test.py
 import io, os, re, sys
 
@@ -27,33 +28,46 @@ MR = read("music/mr.js")
 MRL = read("music/mr-loader.js")
 MRC = read("music/mr.css")
 IDX = read("index.html")
-FN = read("netlify/functions/_impl/spotify.js")
+FN = read("netlify/functions/_impl/youtube.js")
 PROP = read("firestore-rules-v49-MUSIC-USULAN.txt")
 PROP51 = read("firestore-rules-v51-MUSIC-USULAN.txt")
 V50 = read("firestore-rules-v50-USULAN.txt")
 LIVE = read("firestore.rules")
 
-# ---------- A. tidak ada audio ----------
-ok("preview_url" not in MR and "preview_url" not in IDX,
-   "A1 preview_url Spotify tidak dipakai klien sama sekali (audio hanya lewat Embed resmi)")
-ok('"preview_url"' not in FN.split("function shape")[1].split("return {")[1].split("};")[0],
-   "A2 function tidak meneruskan preview_url ke klien")
-ok("p.scdn.co" not in MR and "p.scdn.co" not in IDX and "p.scdn.co" not in FN,
-   "A3 tidak ada host audio Spotify (p.scdn.co) di mana pun")
-ok(not re.search(r"new\s+Audio\s*\(|<audio", MR), "A4 modul musik tidak membuat elemen audio sendiri")
-ok("open.spotify.com/embed/iframe-api" in MR, "A5 pemutaran memakai Spotify Embed iFrame API resmi")
-ok("spotify:track:" in MR, "A6 lagu dimuat lewat URI track resmi, bukan stream mentah")
-# A7-A11: pemakaian API Embed. Dokumentasi resmi HANYA menyebut loadEntity dan togglePlay;
-# loadUri/play/resume/pause/seek tidak dijamin ada. Bug nyata pernah terjadi di sini:
-# controller dibuat tanpa `uri` dan lagu dimuat dengan loadUri saja, sehingga pemutar tidak pernah berbunyi.
-ok("loadEntity" in MR, "A7 memakai loadEntity (nama resmi saat ini)")
-ok(MR.index("loadEntity") < MR.index("loadUri"), "A8 loadEntity dicoba LEBIH DULU, loadUri hanya cadangan")
-ok("if (uri) o.uri = uri;" in MR, "A9 createController menerima uri (contoh resmi selalu menyertakannya)")
-ok("const can = (c, m) => !!(c && typeof c[m] === \"function\");" in MR,
-   "A10 setiap metode controller diperiksa keberadaannya sebelum dipanggil")
-for _m in ["goPlay", "goPause", "goSeek"]:
-    ok(_m in MR, "A11 pembungkus berpenjaga tersedia: %s" % _m)
-ok("seekOff" in MR, "A12 ketidaktersediaan seek diakui apa adanya di layar, bukan didiamkan")
+# ---------- A. tidak ada audio di luar pemutar resmi ----------
+# Ketentuan YouTube: audio hanya boleh lewat pemutar resmi, pemutarnya tidak boleh disembunyikan,
+# dan tidak boleh ada pengunduhan/ekstraksi. Ketiganya dijaga di sini, bukan sekadar dijanjikan
+# di komentar.
+_AUDIO_BAD = ["googlevideo.com", "ytdl", "yt-dlp", "ytimg.com/videoplayback", "get_video_info", "audioOnly"]
+for _b in _AUDIO_BAD:
+    ok(_b not in MR and _b not in IDX, "A1 tidak ada jalur ekstraksi audio di klien: tidak ada '%s'" % _b)
+ok(not re.search(r"googlevideo|videoplayback|ytdl", FN), "A2 function tidak meneruskan URL media apa pun")
+ok(not re.search(r"new\s+Audio\s*\(|<audio", MR), "A3 modul musik tidak membuat elemen audio sendiri")
+ok("https://www.youtube.com/iframe_api" in MR, "A4 pemutaran memakai IFrame Player API resmi")
+ok("loadVideoById" in MR and "cueVideoById" in MR,
+   "A5 video dimuat lewat metode resmi loadVideoById/cueVideoById, bukan stream mentah")
+# A6: pemutar WAJIB terlihat. Menyembunyikannya untuk memutar audio saja melanggar ketentuan YouTube.
+ok(not re.search(r"\.mr-embed\s*\{[^}]*display\s*:\s*none", MRC),
+   "A6 kotak pemutar tidak pernah di-display:none di CSS")
+ok("hidden" not in MR.split("mr-embed")[1][:200] if "mr-embed" in MR else True,
+   "A6b kotak pemutar tidak disembunyikan dari kode")
+ok("aspect-ratio:16/9" in MRC.replace(" ", ""), "A6c kotak pemutar diberi ruang 16:9 (terlihat, bukan setinggi 0)")
+# A7-A9: pemakaian IFrame API. Berbeda dari Spotify Embed, metode-metode ini TERDOKUMENTASI dan
+# dapat diandalkan — itulah alasan teknis pindah ke YouTube, jadi pemakaiannya diuji.
+ok("playsinline" in MR, "A7 playsinline diset (tanpa ini iOS memaksa layar penuh saat ganti lagu)")
+ok("seekTo" in MR, "A8 penyamaan posisi memakai seekTo yang terdokumentasi")
+ok("startSeconds" in MR, "A9 posisi awal dikirim saat memuat (tanpa jeda tebak-tebakan)")
+for _m in ["goPlay", "goPause", "goSeek", "curMs", "stateOf"]:
+    ok(_m in MR, "A10 pembungkus berpenjaga tersedia: %s" % _m)
+ok("const alive = () => !!(ytp && ytReady);" in MR,
+   "A11 metode pemutar hanya dipanggil setelah onReady (sebelum itu belum ada)")
+# A12: galat "pemilik melarang penanaman" harus TERBACA, bukan jadi kotak hitam tanpa sebab.
+ok("101:" in MR and "150:" in MR, "A12 kode galat penanaman dilarang (101/150) diterjemahkan ke kalimat")
+ok("YT_ERR" in MR and "onError" in MR, "A12b galat pemutar dipasang dan ditampilkan ke member")
+# A13: ENDED hanya dimajukan oleh DJ. Kalau setiap pendengar memajukan, satu lagu selesai memicu
+# serombongan tulisan Firestore sekaligus.
+_end = MR.split("if (st === 0 &&")[1][:120] if "if (st === 0 &&" in MR else ""
+ok("meIsDj()" in _end, "A13 lagu habis: hanya DJ yang memajukan antrean (kuota Spark)")
 
 # ---------- B. kredensial ----------
 # Menyebut NAMA env var di pesan diagnostik klien itu disengaja dan tidak membocorkan apa pun —
@@ -61,16 +75,20 @@ ok("seekOff" in MR, "A12 ketidaktersediaan seek diakui apa adanya di layar, buka
 # Founder bisa langsung tahu apa yang kurang. Yang dijaga di sini adalah NILAI-nya dan cara mendapatkannya.
 ok("process.env" not in MR and "process.env" not in MRL,
    "B1a berkas klien tidak pernah membaca process.env")
-ok(not re.search(r"(CLIENT_SECRET|client_secret)\s*[:=]\s*[\"'`][^\"'`]+[\"'`]", MR + IDX + MRL),
-   "B1b tidak ada nilai client secret yang ditulis di berkas klien")
+ok(not re.search(r"(API_KEY|api_key|apiKey|key)\s*[:=]\s*[\"'`]AIza[^\"'`]+[\"'`]", MR + MRL),
+   "B1b tidak ada nilai API key Google yang ditulis di berkas musik klien")
 ok("Basic " not in MR and "btoa(" not in MR,
-   "B1c klien tidak pernah menyusun header Basic auth Spotify (itu hanya di server)")
-ok("process.env.SPOTIFY_CLIENT_SECRET" in FN, "B2 secret hanya dibaca di server (process.env)")
-ok("accounts.spotify.com" not in MR and "accounts.spotify.com" not in IDX,
-   "B3 klien tidak pernah memanggil endpoint token Spotify langsung")
-ok("api.spotify.com" not in MR and "api.spotify.com" not in IDX,
-   "B4 klien tidak memanggil Web API Spotify langsung — selalu lewat function sendiri")
-ok("/.netlify/functions/spotify" in MR, "B5 pencarian lagu lewat function sendiri")
+   "B1c klien tidak pernah menyusun header otorisasi penyedia (itu hanya di server)")
+ok("process.env.YOUTUBE_API_KEY" in FN, "B2 key hanya dibaca di server (process.env)")
+ok("googleapis.com/youtube" not in MR and "googleapis.com/youtube" not in IDX,
+   "B3 klien tidak memanggil YouTube Data API langsung — selalu lewat function sendiri")
+ok("&key=" not in MR and "key=" not in MR.split("functions/youtube")[1][:120],
+   "B4 klien tidak pernah mengirim parameter key (key tidak ada di browser)")
+ok("/.netlify/functions/youtube" in MR, "B5 pencarian lagu lewat function sendiri")
+# B6: ini yang membuat key tetap aman meski endpoint-nya publik — tanpa ID token, 401.
+ok("Authorization" in MR.split("functions/youtube")[1][:400],
+   "B6 klien mengirim ID token Community pada setiap pencarian")
+ok("emailVerified" in FN, "B7 server menolak token yang emailnya belum terverifikasi")
 
 # ---------- C. jembatan sempit ----------
 for bad in ["firebase", "onSnapshot(", "updateDoc(", "addDoc(", "deleteDoc(", "setDoc(", "getFirestore"]:
@@ -117,7 +135,8 @@ ok("JANGAN PAKAI BERKAS INI KALAU Rules Anda SUDAH v50" in PROP,
 
 # ---------- E. Rules aktif tidak disentuh ----------
 ok("musicRooms" not in LIVE, "E1 firestore.rules AKTIF belum memuat musicRooms (fitur menunggu persetujuan)")
-ok("firestore-rules-v49-MUSIC-USULAN.txt" in MR, "E2 klien menyebut nama berkas Rules yang perlu di-deploy saat tulisan ditolak")
+ok("firestore-rules-v51-MUSIC-USULAN.txt" in MR, "E2 klien menyebut nama berkas Rules yang BENAR (v51) saat tulisan ditolak")
+ok("firestore-rules-v49-MUSIC-USULAN.txt" not in MR, "E2b klien tidak lagi menunjuk berkas Rules v49 yang lebih tua")
 ok("permission-denied" in MR, "E3 penolakan Rules ditampilkan apa adanya, bukan dianggap berhasil")
 
 # ---------- F. kuota Spark ----------
@@ -141,7 +160,7 @@ ok('data-a="find"' in MR and 'Cari lagu</button>' in MR,
    "G0b saat belum ada lagu, yang ditawarkan adalah langkah berikutnya yang benar (Cari lagu)")
 ok('Ketuk <b>Ambil kontrol</b>' in MR,
    "G0c kotak pemutar menjelaskan langkah berikutnya, bukan kalimat umum")
-# Gerbang peluncuran: selama Rules + kredensial Spotify belum siap, kartu hanya untuk staff supaya
+# Gerbang peluncuran: selama YOUTUBE_API_KEY belum terbukti jalan, kartu hanya untuk staff supaya
 # member tidak melihat menu yang belum berfungsi. Diuji agar tidak terbuka diam-diam.
 ok('id="mrcard" type="button" hidden' in IDX, "G1b kartu tersembunyi sejak markup (tidak berkelip sebelum role diketahui)")
 ok("const MR_STAFF_ONLY = true;" in IDX, "G1c gerbang peluncuran masih true (kartu hanya untuk staff)")

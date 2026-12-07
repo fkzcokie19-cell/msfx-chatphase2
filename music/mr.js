@@ -1,18 +1,30 @@
-// MSFX MUSIC ROOM (v49) — dengar bareng komunitas MSFX Trade Circle.
+// MSFX MUSIC ROOM (v50) — dengar bareng komunitas MSFX Trade Circle.
 //
-// BATAS YANG DITETAPKAN SPOTIFY, BUKAN OLEH KODE INI
+// MENGAPA YOUTUBE, BUKAN SPOTIFY
 // ============================================================================
-// Spotify TIDAK mengizinkan audio mereka diunduh, disimpan, di-proxy, atau
-// disiarkan dari satu akun ke banyak pendengar. Jadi modul ini TIDAK pernah
-// menyentuh audio. Pemutaran terjadi di perangkat masing-masing member lewat
-// Spotify Embed resmi (iframe open.spotify.com):
-//   * member yang login Spotify PREMIUM di browser yang sama -> lagu penuh;
-//   * member lain -> pratinjau 30 detik.
-// Itu perilaku Spotify sendiri. Tidak ada cara melewatinya tanpa melanggar
-// ketentuan mereka, dan modul ini tidak mencobanya.
+// Spotify Web API menolak melayani dengan HTTP 403 "Active premium subscription
+// required for the owner of the app" — syarat akun, bukan cacat kode. Dan bahkan
+// bila dibayar, Spotify Embed hanya memberi PRATINJAU 30 DETIK kepada pendengar
+// yang bukan Premium, jadi mayoritas member tetap tidak dapat lagu penuh.
+//
+// YouTube IFrame Player API tidak punya syarat itu:
+//   * semua member dapat LAGU PENUH, bukan 30 detik;
+//   * seekTo() terdokumentasi dan dapat diandalkan, jadi posisi benar-benar bisa
+//     disamakan — pada Spotify Embed seek tidak dijamin ada dan sering harus
+//     dipasrahkan;
+//   * state ENDED terdeteksi, jadi antrean bisa maju sendiri saat lagu habis.
+//
+// KETENTUAN YOUTUBE YANG DIPATUHI MODUL INI
+//   * audio diputar HANYA lewat IFrame Player resmi — tidak ada unduh, simpan,
+//     proxy, atau ekstraksi audio;
+//   * pemutarnya TERLIHAT dan tidak ditutupi. YouTube melarang menyembunyikan
+//     pemutar untuk memutar audio saja, dan modul ini tidak melakukannya;
+//   * kontrol asli pemutar dibiarkan utuh.
 //
 // YANG DISIARKAN LEWAT FIRESTORE hanyalah METADATA + keadaan bersama:
-// id lagu, judul, artis, sampul, durasi, posisi, dan status jeda.
+// id video, judul, kanal, sampul, durasi, posisi, dan status jeda. Skema field-nya
+// IDENTIK dengan versi Spotify, jadi Rules v51 yang sudah di-deploy tetap berlaku
+// tanpa perubahan apa pun.
 //
 // DUA MODE PER ROOM
 //   "dj"   : satu orang pegang kontrol; pemutar member lain menyusul otomatis.
@@ -31,8 +43,9 @@
 //
 // JUJUR SOAL KETEPATAN: posisi dihitung pendengar dengan jam perangkatnya
 // sendiri, jadi perbedaan jam antar-perangkat bisa membuat selisih beberapa
-// detik. Ada tombol "Samakan ulang" untuk itu, dan setiap pergantian lagu
-// menyinkronkan ulang sehingga selisihnya tidak menumpuk.
+// detik. Bedanya dengan versi Spotify: di sini selisih itu benar-benar bisa
+// dikoreksi, karena seekTo() tersedia. Koreksi dilakukan hanya bila selisihnya
+// melewati DRIFT_MS, bukan tiap detik.
 
 const ROOMS = [
   { id: "lounge", n: "Lounge", d: "Santai sambil pantau market" },
@@ -42,7 +55,19 @@ const ROOMS = [
 const LEASE_MS = 75000;        // sewa kontrol DJ yang diminta (Rules membatasi maksimum 2 menit)
 const RENEW_MS = 35000;        // DJ memperbarui sewa secepat ini
 const DRIFT_MS = 2500;         // selisih posisi yang masih dibiarkan sebelum menyamakan ulang
-const EMBED_API = "https://open.spotify.com/embed/iframe-api/v1";
+const MAX_MS = 3600000;        // sama dengan batas Rules
+const PLAYER_API = "https://www.youtube.com/iframe_api";
+const RULES_FILE = "firestore-rules-v51-MUSIC-USULAN.txt";
+
+/* Kode galat IFrame Player, diterjemahkan ke kalimat yang bisa ditindaklanjuti.
+   Tanpa ini, yang terlihat member hanya kotak hitam tanpa sebab. */
+const YT_ERR = {
+  2: "ID video tidak sah.",
+  5: "Pemutar HTML5 gagal memuat video ini.",
+  100: "Video ini sudah dihapus atau disetel privat.",
+  101: "Pemilik video melarang pemutaran di luar YouTube. Pilih lagu lain.",
+  150: "Pemilik video melarang pemutaran di luar YouTube. Pilih lagu lain."
+};
 
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -50,88 +75,101 @@ const X = () => window.MSFX_MRX || null;
 
 let root = null, open_ = false, rid = "lounge";
 let offRoom = null, offQueue = null, room = null, queue = [];
-let ctrl = null, ctrlEl = null, apiPromise = null, joined = false, lastKey = "", renewT = null, tickT = null;
-let searching = false, results = [], searchErr = "", lastWriteErr = "";
+let ytp = null, ytReady = false, apiPromise = null, curVid = "";
+let joined = false, lastKey = "", renewT = null, tickT = null;
+let searching = false, results = [], searchErr = "", lastWriteErr = "", playerErr = "";
 
-/* ---------- Spotify Embed: dimuat sekali, dipakai ulang ---------- */
-function embedApi() {
+/* ---------- IFrame Player API: dimuat sekali, dipakai ulang ---------- */
+function ytApi() {
   if (apiPromise) return apiPromise;
   apiPromise = new Promise((res, rej) => {
-    if (window.__msfxSpotifyApi) return res(window.__msfxSpotifyApi);
-    const prev = window.onSpotifyIframeApiReady;
-    window.onSpotifyIframeApiReady = api => { window.__msfxSpotifyApi = api; try { prev && prev(api); } catch (e) {} res(api); };
-    if (!document.querySelector('script[data-msfx-spotify]')) {
+    if (window.YT && window.YT.Player) return res(window.YT);
+    // Callback global ini nama tetap dari YouTube. Callback yang mungkin sudah
+    // dipasang pihak lain tetap dipanggil, supaya modul ini tidak merusaknya.
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { try { prev && prev(); } catch (e) {} res(window.YT); };
+    if (!document.querySelector("script[data-msfx-yt]")) {
       const s = document.createElement("script");
-      s.src = EMBED_API; s.async = true; s.dataset.msfxSpotify = "1";
-      s.onerror = () => rej(new Error("Spotify Embed tidak bisa dimuat."));
+      s.src = PLAYER_API; s.async = true; s.dataset.msfxYt = "1";
+      s.onerror = () => rej(new Error("Pemutar YouTube tidak bisa dimuat."));
       document.head.appendChild(s);
     }
-    setTimeout(() => rej(new Error("Spotify Embed tidak merespons.")), 15000);
+    setTimeout(() => rej(new Error("Pemutar YouTube tidak merespons.")), 15000);
   }).catch(e => { apiPromise = null; throw e; });
   return apiPromise;
 }
-/* Dokumentasi resmi Embed hanya MENYEBUT dua metode controller: loadEntity (menerima URI maupun
-   URL penuh) dan togglePlay(). Nama lama loadUri serta play/resume/pause/seek TIDAK dijamin ada.
-   Karena itu setiap metode diperiksa dulu sebelum dipanggil, dan selalu ada jalan mundur:
-   membuat ulang controller dengan uri baru — itu satu-satunya cara memuat lagu yang pasti ada,
-   sebab createController memang menerima uri di options. */
-const can = (c, m) => !!(c && typeof c[m] === "function");
-let seekOff = false;           // true bila perangkat/versi Embed ini tidak menyediakan seek
 
-function mkCtrl(api, slot, uri) {
-  return new Promise(res => {
-    const o = { width: "100%", height: 80 };
-    if (uri) o.uri = uri;                                   // contoh resmi SELALU menyertakan uri
-    api.createController(slot, o, c => res(c));
-  });
+function onState(e) {
+  const st = e && e.data;
+  if (st === 1) playerErr = "";                       // PLAYING: apa pun galat sebelumnya sudah lewat
+  /* ENDED. Hanya DJ yang memajukan antrean — kalau setiap pendengar melakukannya,
+     satu lagu selesai akan memicu sejumlah tulisan sekaligus ke Firestore. */
+  if (st === 0 && syncMode() && meIsDj()) {
+    const q = queue[0];
+    if (q) { playTrack(q); dropFromQueue(q.id); }
+  }
+  paint();
 }
-function wireCtrl(c) {
-  try {
-    c.addListener("playback_update", e => {
-      const d = e && e.data; if (!d) return;
-      root && root.querySelectorAll("[data-mr=localpos]").forEach(el => { el.textContent = mmss(d.position || 0); });
-    });
-  } catch (e) {}
-  return c;
+function onErr(e) {
+  const c = e && e.data;
+  playerErr = YT_ERR[c] || ("Pemutar YouTube gagal memuat video (kode " + c + ").");
+  paint();
 }
-async function ensureCtrl(trackId) {
-  if (ctrl) return ctrl;
-  const api = await embedApi();
+
+/* Pemutar dibuat sekali. Dibuat ulang hanya lewat reset(). */
+async function ensurePlayer(videoId) {
+  if (ytp && ytReady) return ytp;
+  if (ytp) return null;                               // sedang dibuat, jangan buat dua
+  const YTNS = await ytApi();
   const host = root && root.querySelector("[data-mr=embed]");
   if (!host) throw new Error("Panel belum siap.");
-  host.innerHTML = '<div data-mr=embedslot></div>';
-  ctrlEl = host.querySelector("[data-mr=embedslot]");
-  ctrl = wireCtrl(await mkCtrl(api, ctrlEl, trackId ? "spotify:track:" + trackId : ""));
-  return ctrl;
+  host.innerHTML = '<div data-mr=ytslot></div>';
+  const slot = host.querySelector("[data-mr=ytslot]");
+  return await new Promise(res => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; res(v); } };
+    try {
+      ytp = new YTNS.Player(slot, {
+        width: "100%", height: "100%",
+        videoId: videoId || undefined,
+        // playsinline WAJIB untuk iOS: tanpanya video memaksa layar penuh dan
+        // menendang member keluar dari panel room setiap kali lagu diganti.
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 0, iv_load_policy: 3, origin: location.origin },
+        events: {
+          onReady: () => { ytReady = true; if (videoId) curVid = videoId; finish(ytp); },
+          onStateChange: onState,
+          onError: onErr
+        }
+      });
+    } catch (e) { ytp = null; finish(null); return; }
+    setTimeout(() => { if (!ytReady) finish(null); }, 12000);
+  });
 }
-/* Muat lagu ke pemutar. Urutan: loadEntity -> loadUri -> buat ulang controller. */
-async function showTrack(id) {
+
+const alive = () => !!(ytp && ytReady);
+function goPlay() { if (alive()) { try { ytp.playVideo(); } catch (e) {} } }
+function goPause() { if (alive()) { try { ytp.pauseVideo(); } catch (e) {} } }
+function goSeek(ms) { if (alive()) { try { ytp.seekTo(Math.max(0, ms / 1000), true); return true; } catch (e) {} } return false; }
+function curMs() { if (!alive()) return -1; try { const t = ytp.getCurrentTime(); return typeof t === "number" ? t * 1000 : -1; } catch (e) { return -1; } }
+function stateOf() { if (!alive()) return -1; try { return ytp.getPlayerState(); } catch (e) { return -1; } }
+
+/* Muat video ke pemutar pada posisi tertentu.
+   loadVideoById langsung memutar; cueVideoById memuat tanpa memutar. Keduanya
+   menerima startSeconds, jadi tidak perlu seek terpisah setelah memuat —
+   itu menghilangkan jeda 900 ms yang dibutuhkan versi Spotify. */
+async function showTrack(id, atMs, play) {
   if (!id) return false;
-  const uri = "spotify:track:" + id;
-  const c = await ensureCtrl(id);
-  if (can(c, "loadEntity")) {
-    try { c.loadEntity(uri); return true; } catch (e) {}
-    try { c.loadEntity({ type: "track", id: id, uri: uri }); return true; } catch (e) {}
-  }
-  if (can(c, "loadUri")) { try { c.loadUri(uri); return true; } catch (e) {} }
-  // jalan mundur terakhir: bangun ulang pemutar dengan uri yang diminta
+  let p;
+  try { p = await ensurePlayer(id); } catch (e) { playerErr = e.message || "Pemutar gagal dimuat."; return false; }
+  if (!p) return false;
+  const sec = Math.max(0, (atMs || 0) / 1000);
   try {
-    const api = await embedApi();
-    const host = root && root.querySelector("[data-mr=embed]");
-    if (!host) return false;
-    try { can(ctrl, "destroy") && ctrl.destroy(); } catch (e) {}
-    host.innerHTML = '<div data-mr=embedslot></div>';
-    ctrlEl = host.querySelector("[data-mr=embedslot]");
-    ctrl = wireCtrl(await mkCtrl(api, ctrlEl, uri));
+    if (play) p.loadVideoById({ videoId: id, startSeconds: sec });
+    else p.cueVideoById({ videoId: id, startSeconds: sec });
+    curVid = id;
     return true;
   } catch (e) { return false; }
 }
-/* play/pause/seek hanya dipakai bila benar-benar tersedia. Kalau seek tidak ada, room tetap
-   berbagi "sedang memutar apa" — hanya posisinya yang tidak bisa disamakan. Itu dikatakan apa adanya
-   di layar, bukan didiamkan seolah-olah sinkron padahal tidak. */
-function goPlay(c) { if (can(c, "resume")) return c.resume(); if (can(c, "play")) return c.play(); if (can(c, "togglePlay")) return c.togglePlay(); }
-function goPause(c) { if (can(c, "pause")) return c.pause(); if (can(c, "togglePlay")) return c.togglePlay(); }
-function goSeek(c, ms) { if (can(c, "seek")) { try { c.seek(ms / 1000); return true; } catch (e) {} } seekOff = true; return false; }
 
 /* ---------- keadaan room ---------- */
 const hasTrack = () => !!(room && room.trackId);
@@ -158,7 +196,7 @@ async function write(patch, what) {
   catch (e) {
     // Penolakan Rules ditampilkan APA ADANYA. Tidak berpura-pura berhasil.
     lastWriteErr = (e && e.code === "permission-denied")
-      ? (what || "Perubahan") + " ditolak: Rules Music Room belum di-deploy (firestore-rules-v49-MUSIC-USULAN.txt)."
+      ? (what || "Perubahan") + " ditolak: Rules Music Room belum di-deploy (" + RULES_FILE + ")."
       : (what || "Perubahan") + " gagal: " + ((e && e.message) || "tidak diketahui");
     paint();
   }
@@ -174,15 +212,15 @@ function playTrack(t) {
   const x = X(); if (!x) return;
   write({
     trackId: t.trackId || t.id, trackName: String(t.name || "").slice(0, 160), trackArtist: String(t.artist || "").slice(0, 160),
-    trackImg: String(t.img || "").slice(0, 300), trackMs: Math.max(0, Math.min(3600000, Math.round(t.ms || 0))),
+    trackImg: String(t.img || "").slice(0, 300), trackMs: Math.max(0, Math.min(MAX_MS, Math.round(t.ms || 0))),
     posMs: 0, paused: false, byUid: x.uid(), byName: String(x.name() || "Member").slice(0, 30),
     djUid: x.uid(), djName: String(x.name() || "Member").slice(0, 30), djUntil: leaseTs(), startedAt: "now"
   }, "Putar lagu");
 }
 function togglePause() {
   if (!hasTrack()) return;
-  const pos = Math.min(room.trackMs || 3600000, targetPos());
-  write({ paused: !room.paused, posMs: Math.max(0, Math.min(3600000, Math.round(pos))), startedAt: "now", djUntil: leaseTs(), keepDj: true },
+  const pos = Math.min(room.trackMs || MAX_MS, targetPos());
+  write({ paused: !room.paused, posMs: Math.max(0, Math.min(MAX_MS, Math.round(pos))), startedAt: "now", djUntil: leaseTs(), keepDj: true },
     room.paused ? "Lanjutkan" : "Jeda");
 }
 function renewLease() { if (meIsDj()) write({ djUntil: leaseTs(), keepDj: true, keepStarted: true, keepTrack: true }, "Perbarui sewa"); }
@@ -191,25 +229,32 @@ function renewLease() { if (meIsDj()) write({ djUntil: leaseTs(), keepDj: true, 
 async function syncPlayer(force) {
   if (!open_ || !joined || !syncMode() || !hasTrack()) return;
   const key = room.trackId + "|" + msOf(room.startedAt) + "|" + (room.paused ? "p" : "r") + "|" + (room.posMs || 0);
-  const newTrack = !lastKey.startsWith(room.trackId + "|");
+  const newTrack = curVid !== room.trackId;
   if (!force && key === lastKey) return;
   lastKey = key;
-  const pos = Math.min(room.trackMs || 3600000, targetPos());
+  const pos = Math.min(room.trackMs || MAX_MS, targetPos());
   if (newTrack || force) {
-    const okLoad = await showTrack(room.trackId);
-    if (!okLoad) { lastWriteErr = "Pemutar Spotify tidak bisa memuat lagu di perangkat ini."; paint(); return; }
-    setTimeout(() => { goSeek(ctrl, pos); if (!room.paused) goPlay(ctrl); else goPause(ctrl); paint(); }, 900);
+    if (!(await showTrack(room.trackId, pos, !room.paused))) {
+      if (!playerErr) playerErr = "Pemutar YouTube tidak bisa memuat lagu di perangkat ini.";
+    }
+    paint();
     return;
   }
-  let c; try { c = await ensureCtrl(room.trackId); } catch (e) { return; }
-  goSeek(c, pos);
-  if (room.paused) goPause(c); else goPlay(c);
+  goSeek(pos);
+  if (room.paused) goPause(); else goPlay();
 }
 async function joinListen() {
-  joined = true; paint();
-  try { await ensureCtrl(hasTrack() ? room.trackId : ""); } catch (e) { joined = false; lastWriteErr = e.message || "Spotify Embed gagal dimuat."; paint(); return; }
-  if (syncMode() && hasTrack()) await syncPlayer(true);
-  else if (hasTrack()) await showTrack(room.trackId);
+  joined = true; playerErr = ""; paint();
+  if (!hasTrack()) { paint(); return; }
+  const pos = Math.min(room.trackMs || MAX_MS, targetPos());
+  // Dipanggil dari dalam penanganan ketukan, jadi ini DIHITUNG sebagai gerakan
+  // pengguna oleh peramban dan autoplay tidak diblokir.
+  if (!(await showTrack(room.trackId, syncMode() ? pos : 0, syncMode() ? !room.paused : true))) {
+    joined = false;
+    if (!playerErr) playerErr = "Pemutar YouTube gagal dimuat di perangkat ini.";
+  } else if (syncMode()) {
+    lastKey = room.trackId + "|" + msOf(room.startedAt) + "|" + (room.paused ? "p" : "r") + "|" + (room.posMs || 0);
+  }
   paint();
 }
 
@@ -220,14 +265,17 @@ async function doSearch(q) {
   try {
     const tok = await x.token(false);
     if (!tok) throw new Error("Sesi login berakhir. Masuk ulang.");
-    const r = await fetch("/.netlify/functions/spotify?q=" + encodeURIComponent(q.trim()) + "&limit=8",
+    const r = await fetch("/.netlify/functions/youtube?q=" + encodeURIComponent(q.trim()) + "&limit=8",
       { headers: { Authorization: "Bearer " + tok }, cache: "no-store" });
     let j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j || j.ok !== true) {
       searchErr = (j && j.code === "not_configured")
-        ? "Pencarian lagu belum aktif: SPOTIFY_CLIENT_ID dan SPOTIFY_CLIENT_SECRET belum diset di Netlify."
+        ? "Pencarian lagu belum aktif: YOUTUBE_API_KEY belum diset di Netlify."
         : (j && j.error) || ("Pencarian gagal (HTTP " + r.status + ").");
-    } else results = Array.isArray(j.tracks) ? j.tracks : [];
+    } else {
+      results = Array.isArray(j.tracks) ? j.tracks : [];
+      if (!results.length) searchErr = "Tidak ada lagu yang cocok. Coba kata kunci lain.";
+    }
   } catch (e) { searchErr = (e && e.message) || "Pencarian gagal."; }
   searching = false; paint();
 }
@@ -236,7 +284,7 @@ async function addToQueue(t) {
   try { await x.addTrack(rid, { trackId: t.id, name: t.name, artist: t.artist, img: t.img, ms: t.ms }); lastWriteErr = ""; }
   catch (e) {
     lastWriteErr = (e && e.code === "permission-denied")
-      ? "Tambah ke antrean ditolak: Rules Music Room belum di-deploy (firestore-rules-v49-MUSIC-USULAN.txt)."
+      ? "Tambah ke antrean ditolak: Rules Music Room belum di-deploy (" + RULES_FILE + ")."
       : "Tambah ke antrean gagal: " + ((e && e.message) || "tidak diketahui");
   }
   paint();
@@ -286,23 +334,24 @@ function paint() {
                 : (sync ? `<button type="button" class="mr-b alt" data-a="resync">Samakan ulang</button>` : "")))
     : `<button type="button" class="mr-b" data-a="find">Cari lagu</button>`;
 
-  /* Kotak pemutar: selama controller belum dibuat, isinya penjelasan LANGKAH BERIKUTNYA yang tepat,
-     bukan kalimat umum. Begitu controller ada, jangan disentuh — di dalamnya ada iframe Spotify. */
-  if (!ctrl) {
+  /* Kotak pemutar: selama pemutar belum dibuat, isinya penjelasan LANGKAH BERIKUTNYA yang tepat,
+     bukan kalimat umum. Begitu pemutar ada, jangan disentuh — di dalamnya ada iframe YouTube. */
+  if (!ytp) {
     const host = root.querySelector("[data-mr=embed]");
     if (host) {
       const step = !hasTrack()
         ? (sync && !isDjLive() ? "Belum ada lagu. Ketuk <b>Ambil kontrol</b> di atas, lalu cari lagu di bawah dan ketuk <b>▶</b> pada hasilnya."
                                : "Belum ada lagu. Cari lagu di bawah, lalu ketuk <b>▶</b> pada hasilnya.")
-        : "Ketuk <b>Ikut dengar</b> untuk menyalakan pemutar Spotify di perangkat ini.";
+        : "Ketuk <b>Ikut dengar</b> untuk menyalakan pemutar di perangkat ini.";
       host.innerHTML = `<p class="mr-empty">${step}</p>`;
     }
   }
 
   root.querySelector("[data-mr=notice]").innerHTML =
-    `<b>Cara dengarnya</b><span>Lagu diputar lewat Spotify Embed di perangkatmu sendiri. Kalau kamu login <b>Spotify Premium</b> di browser ini, lagunya penuh. Kalau tidak, Spotify hanya memberi <b>pratinjau 30 detik</b> — itu aturan Spotify, bukan batasan aplikasi ini.</span>` +
-    (joined ? `<span>Kalau pemutar di bawah diam, ketuk tombol putar di dalam kotak Spotify itu sekali. Peramban melarang suara dimulai tanpa sentuhan langsung pada pemutarnya.</span>` : "") +
-    (seekOff ? `<span>Perangkat ini tidak mengizinkan penyamaan posisi, jadi room hanya berbagi lagu yang sedang diputar — bukan detik yang sama persis.</span>` : "") +
+    `<b>Cara dengarnya</b><span>Lagu diputar lewat pemutar YouTube resmi di perangkatmu sendiri, <b>penuh</b> — bukan pratinjau. Tidak perlu langganan apa pun. Kotak pemutarnya memang dibiarkan terlihat: ketentuan YouTube melarang menyembunyikannya untuk memutar audio saja.</span>` +
+    (joined ? `<span>Kalau pemutar di bawah diam, ketuk tombol putar di dalam kotak YouTube itu sekali. Peramban melarang suara dimulai tanpa sentuhan langsung pada pemutarnya.</span>` : "") +
+    `<span>Iklan yang kadang muncul berasal dari YouTube, bukan dari aplikasi ini.</span>` +
+    (playerErr ? `<span class="mr-err">${esc(playerErr)}</span>` : "") +
     (lastWriteErr ? `<span class="mr-err">${esc(lastWriteErr)}</span>` : "");
 
   const ql = root.querySelector("[data-mr=queue]");
@@ -322,7 +371,7 @@ function paint() {
   res.innerHTML = searching ? `<p class="mr-empty">Mencari…</p>`
     : searchErr ? `<p class="mr-err">${esc(searchErr)}</p>`
     : results.length ? results.map(t => `<div class="mr-r">${t.img ? `<img src="${esc(t.img)}" alt="" loading="lazy">` : '<i class="mr-ph sm" aria-hidden="true">♪</i>'}
-        <div class="mr-qt"><b>${esc(t.name)}${t.explicit ? ' <em class="mr-x">E</em>' : ""}</b><small>${esc(t.artist)}</small><em>${esc(t.album)}${t.ms ? " · " + mmss(t.ms) : ""}${t.hasPreview ? "" : " · pratinjau tidak tersedia"}</em></div>
+        <div class="mr-qt"><b>${esc(t.name)}</b><small>${esc(t.artist)}</small><em>${t.ms ? mmss(t.ms) : ""}</em></div>
         <button type="button" class="mr-ic" data-add="${esc(t.id)}" aria-label="Tambah ke antrean">+</button>
         ${canControl() && syncMode() ? `<button type="button" class="mr-ic" data-now="${esc(t.id)}" aria-label="Putar sekarang">▶</button>` : ""}</div>`).join("")
     : "";
@@ -349,20 +398,20 @@ function html() {
     <div class="mr-modebar" data-mr=mode></div>
     <div class="mr-djbar" data-mr=dj></div>
     <div class="mr-np" data-mr=np></div>
-    <div class="mr-embed" data-mr=embed><p class="mr-empty">Ketuk “Ikut dengar” untuk menyalakan pemutar Spotify di perangkat ini.</p></div>
+    <div class="mr-embed" data-mr=embed><p class="mr-empty">Ketuk “Ikut dengar” untuk menyalakan pemutar di perangkat ini.</p></div>
     <div class="mr-ctl" data-mr=ctl></div>
     <div class="mr-notice" data-mr=notice></div>
     <div class="mr-sec">Antrean <span class="mr-badge" data-mr=qn>0</span></div>
     <div class="mr-list" data-mr=queue></div>
     <div class="mr-sec">Cari lagu</div>
-    <form class="mr-search" data-mr=form><input type="search" data-mr=q placeholder="Judul lagu atau artis" maxlength="80" autocomplete="off" aria-label="Cari lagu di Spotify"><button class="mr-b" type="submit">Cari</button></form>
+    <form class="mr-search" data-mr=form><input type="search" data-mr=q placeholder="Judul lagu atau artis" maxlength="80" autocomplete="off" aria-label="Cari lagu di YouTube"><button class="mr-b" type="submit">Cari</button></form>
     <div class="mr-list" data-mr=res></div>
   </div>`;
 }
 function wire() {
   root.addEventListener("click", e => {
     const seg = e.target.closest("[data-room]");
-    if (seg) { if (seg.dataset.room !== rid) { rid = seg.dataset.room; joined = false; lastKey = ""; watch(); } return; }
+    if (seg) { if (seg.dataset.room !== rid) { rid = seg.dataset.room; joined = false; lastKey = ""; playerErr = ""; watch(); } return; }
     const a = e.target.closest("[data-a]");
     if (a) {
       const k = a.dataset.a;
@@ -396,8 +445,8 @@ function wire() {
   });
 }
 async function localPlay(trackId) {
-  joined = true; paint();
-  try { if (!(await showTrack(trackId))) lastWriteErr = "Pemutar Spotify tidak bisa memuat lagu di perangkat ini."; } catch (e) { lastWriteErr = e.message || "Pemutar gagal dimuat."; }
+  joined = true; playerErr = ""; paint();
+  if (!(await showTrack(trackId, 0, true)) && !playerErr) playerErr = "Pemutar YouTube tidak bisa memuat lagu di perangkat ini.";
   paint();
 }
 
@@ -422,12 +471,12 @@ export function open() {
     if (p && hasTrack()) p.textContent = mmss(targetPos());
     const d = root && root.querySelector("[data-mr=dj] small");
     if (d && syncMode() && isDjLive()) d.textContent = "Sewa kontrol habis dalam " + Math.ceil(djLeft() / 1000) + " dtk";
-    if (joined && syncMode() && hasTrack() && !room.paused && ctrl) {
-      // menyamakan ulang hanya kalau selisihnya sudah di luar batas — bukan tiap detik
-      try { ctrl.getCurrentState && ctrl.getCurrentState().then(st => {
-        const cur = st && st.position; if (typeof cur !== "number") return;
-        if (Math.abs(cur - targetPos()) > DRIFT_MS) syncPlayer(true);
-      }).catch(() => {}); } catch (e) {}
+    /* Koreksi selisih: hanya GESER posisi, tidak memuat ulang video. Versi Spotify harus
+       memuat ulang karena seek tidak dijamin ada; di sini seekTo() tersedia, jadi koreksinya
+       tidak terdengar sebagai lagu yang mulai dari awal. */
+    if (joined && syncMode() && hasTrack() && !room.paused && stateOf() === 1) {
+      const cur = curMs();
+      if (cur >= 0 && Math.abs(cur - targetPos()) > DRIFT_MS) goSeek(targetPos());
     }
   }, 1000);
   paint();
@@ -441,14 +490,15 @@ export function close() {
   if (offQueue) { offQueue(); offQueue = null; }
   if (renewT) { clearInterval(renewT); renewT = null; }
   if (tickT) { clearInterval(tickT); tickT = null; }
-  try { goPause(ctrl); } catch (e) {}
+  goPause();
   joined = false; lastKey = "";
   return true;
 }
 export function opened() { return open_; }
 export function reset() {
   close();
-  try { ctrl && ctrl.destroy && ctrl.destroy(); } catch (e) {}
-  ctrl = null; ctrlEl = null; room = null; queue = []; results = []; searchErr = ""; lastWriteErr = "";
+  try { ytp && ytp.destroy && ytp.destroy(); } catch (e) {}
+  ytp = null; ytReady = false; curVid = "";
+  room = null; queue = []; results = []; searchErr = ""; lastWriteErr = ""; playerErr = "";
   if (root) { root.remove(); root = null; }
 }

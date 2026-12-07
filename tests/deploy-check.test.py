@@ -1,6 +1,6 @@
 # Tes browser: halaman deploy-check.html membedakan 3 skenario (semua fungsi 404 / hanya news gagal memuat modul / semua normal) dan
 # overlay ?aipdiag=1 di index.html menampilkan penyebab tanpa membocorkan token. Jalankan: python3 tests/deploy-check.test.py
-import os, sys, json, threading, http.server, socketserver, functools, importlib.util
+import os, sys, json, io, re, threading, http.server, socketserver, functools, importlib.util
 from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 class Q(socketserver.TCPServer): allow_reuse_address = True
@@ -34,7 +34,24 @@ with sync_playwright() as p:
     ok("Cannot find module '../lib/fsrest'" in out and '502 GAGAL DIMUAT' in out, 'skenario B: pesan modul hilang ditampilkan')
     v, out, _ = check(b, lambda n, m: (401, '{"error":"no token"}') if (n == 'turn' or (n in ('game', 'store') and m == 'POST')) else (405, '{"error":"POST only"}'))
     ok('Semua fungsi terbit' in v and '?aipdiag=1' in v, 'skenario C (normal): vonis = terbit; mengarahkan ke ?aipdiag=1')
-    ok('MSFX-v48-CHAT-UX-V1' in out, 'version.json v48 (MSFX-v48-CHAT-UX-V1) terbaca')
+    # Dibaca DARI version.json, tidak dipaku. Versi yang dipaku membuat uji ini gagal
+    # pada setiap rilis — dan itu memang yang terjadi: berkas ini masih memaku 'v48'
+    # sampai v50, sehingga rilis v49 ikut membawa kegagalan ini tanpa disadari.
+    _vj = json.load(io.open(os.path.join(ROOT, 'version.json'), encoding='utf-8'))
+    ok(_vj['name'] in out, "version.json terbaca halaman pemeriksa (%s)" % _vj['name'])
+    # PENJAGA BARU (v50): cap BUILD di index.html HARUS sama dengan build di version.json.
+    # Kalau beda, verCheck() menyimpulkan halaman ini basi dan memasang spanduk
+    # "Versi baru MSFX tersedia." YANG TIDAK PERNAH HILANG — memuat ulang tidak
+    # mengubah BUILD yang tertanam di dokumen. Spanduk itu juga menutupi tombol di
+    # bagian atas layar. Kesalahan ini NYATA TERJADI saat menaikkan v49 -> v50
+    # (version.json dicap ulang, index.html tidak) dan hanya tertangkap oleh uji UI
+    # Store yang kliknya terhalang spanduk. Dijaga di sini supaya tidak terulang.
+    _idx = io.open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
+    _m = re.search(r'const BUILD = "([^"]+)"', _idx)
+    ok(bool(_m), 'index.html memuat cap BUILD')
+    ok(bool(_m) and _m.group(1) == _vj['build'],
+       'cap BUILD index.html == build version.json (%s vs %s) — kalau beda, spanduk "versi baru" muncul selamanya'
+       % (_m.group(1) if _m else '?', _vj['build']))
     ok('store: konfigurasi' in out and 'STORE_V2' in out and 'store/st-loader.js (Store)' in out and 'store/st.css (Store)' in out and 'store/st-cart.js (Store)' in out and 'store/st-orders.js (Store)' in out and 'store/st-img.js (Store)' in out and 'store/st-pay.js (Store)' in out and 'store/st-payadm.js (Store)' in out and 'store/st-setup.js (Store)' in out, 'skenario C: probe backend Store (POST tanpa token -> 401) + file modul store/ dilaporkan; saklar STORE_V2 dijelaskan')
     ok('AKTIF' in out and 'menolak permintaan tanpa login' in out, 'skenario C: probe konfigurasi game (POST tanpa token -> 401) -> "AKTIF"')
     ok('404 TERTUTUP' in out and any(c[0] == 'static:lib/gc-quiz-bank.js' for c in _), 'skenario C: pelindung kode server memeriksa /netlify/lib/gc-quiz-bank.js -> 404 TERTUTUP')
