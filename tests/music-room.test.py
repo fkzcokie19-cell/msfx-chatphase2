@@ -133,6 +133,14 @@ ok("limit(50)" in BR, "F5 antrean dibaca dengan batas 50 dokumen (bukan koleksi 
 
 # ---------- G. integrasi panel ----------
 ok('id="mrcard"' in IDX, "G1 kartu pembuka Music Room ada di sidebar")
+# G0a-G0c: alur pakai pertama. Bug nyata: "Ikut dengar" tampil besar di atas meski belum ada lagu,
+# sehingga yang terbentuk hanya pemutar kosong yang diam — dan itu terbaca sebagai kerusakan.
+ok('ctl.innerHTML = hasTrack()' in MR,
+   "G0a tombol aksi mengikuti keadaan: 'Ikut dengar' hanya muncul kalau sudah ADA lagu")
+ok('data-a="find"' in MR and 'Cari lagu</button>' in MR,
+   "G0b saat belum ada lagu, yang ditawarkan adalah langkah berikutnya yang benar (Cari lagu)")
+ok('Ketuk <b>Ambil kontrol</b>' in MR,
+   "G0c kotak pemutar menjelaskan langkah berikutnya, bukan kalimat umum")
 # Gerbang peluncuran: selama Rules + kredensial Spotify belum siap, kartu hanya untuk staff supaya
 # member tidak melihat menu yang belum berfungsi. Diuji agar tidak terbuka diam-diam.
 ok('id="mrcard" type="button" hidden' in IDX, "G1b kartu tersembunyi sejak markup (tidak berkelip sebelum role diketahui)")

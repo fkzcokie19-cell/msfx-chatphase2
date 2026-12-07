@@ -275,11 +275,29 @@ function paint() {
        <em>${room.paused ? "Dijeda" : "Berjalan"} · <span data-mr=pos>${mmss(targetPos())}</span> / ${mmss(room.trackMs || 0)}${room.byName ? " · dipilih " + esc(room.byName) : ""}</em></div>`
     : `<i class="mr-ph" aria-hidden="true">♪</i><div class="mr-npt"><b>Belum ada lagu</b><small>Cari lagu di bawah, lalu putar atau masukkan ke antrean.</small></div>`;
 
+  /* Tombol mengikuti keadaan. "Ikut dengar" HANYA muncul kalau sudah ada lagu — kalau ditampilkan
+     saat belum ada lagu, yang terbentuk cuma pemutar kosong yang diam, dan itu terbaca seperti kerusakan.
+     Saat belum ada lagu, yang ditawarkan adalah langkah yang sebenarnya: ambil kontrol, lalu cari lagu. */
   const ctl = root.querySelector("[data-mr=ctl]");
-  ctl.innerHTML = (sync && meIsDj() && hasTrack() ? `<button type="button" class="mr-b" data-a="pp">${room.paused ? "Lanjutkan" : "Jeda"}</button>` : "") +
-    (sync && meIsDj() && queue.length ? `<button type="button" class="mr-b alt" data-a="next">Lagu berikutnya</button>` : "") +
-    (!joined ? `<button type="button" class="mr-b" data-a="join">Ikut dengar</button>`
-      : (sync ? `<button type="button" class="mr-b alt" data-a="resync">Samakan ulang</button>` : ""));
+  ctl.innerHTML = hasTrack()
+    ? ((sync && meIsDj() ? `<button type="button" class="mr-b" data-a="pp">${room.paused ? "Lanjutkan" : "Jeda"}</button>` : "") +
+       (sync && meIsDj() && queue.length ? `<button type="button" class="mr-b alt" data-a="next">Lagu berikutnya</button>` : "") +
+       (!joined ? `<button type="button" class="mr-b" data-a="join">Ikut dengar</button>`
+                : (sync ? `<button type="button" class="mr-b alt" data-a="resync">Samakan ulang</button>` : "")))
+    : `<button type="button" class="mr-b" data-a="find">Cari lagu</button>`;
+
+  /* Kotak pemutar: selama controller belum dibuat, isinya penjelasan LANGKAH BERIKUTNYA yang tepat,
+     bukan kalimat umum. Begitu controller ada, jangan disentuh — di dalamnya ada iframe Spotify. */
+  if (!ctrl) {
+    const host = root.querySelector("[data-mr=embed]");
+    if (host) {
+      const step = !hasTrack()
+        ? (sync && !isDjLive() ? "Belum ada lagu. Ketuk <b>Ambil kontrol</b> di atas, lalu cari lagu di bawah dan ketuk <b>▶</b> pada hasilnya."
+                               : "Belum ada lagu. Cari lagu di bawah, lalu ketuk <b>▶</b> pada hasilnya.")
+        : "Ketuk <b>Ikut dengar</b> untuk menyalakan pemutar Spotify di perangkat ini.";
+      host.innerHTML = `<p class="mr-empty">${step}</p>`;
+    }
+  }
 
   root.querySelector("[data-mr=notice]").innerHTML =
     `<b>Cara dengarnya</b><span>Lagu diputar lewat Spotify Embed di perangkatmu sendiri. Kalau kamu login <b>Spotify Premium</b> di browser ini, lagunya penuh. Kalau tidak, Spotify hanya memberi <b>pratinjau 30 detik</b> — itu aturan Spotify, bukan batasan aplikasi ini.</span>` +
@@ -355,6 +373,11 @@ function wire() {
       if (k === "pp") return togglePause();
       if (k === "join") return joinListen();
       if (k === "resync") return syncPlayer(true);
+      if (k === "find") {                                  // bawa pengguna ke langkah berikutnya, jangan suruh mencari sendiri
+        const q = root.querySelector("[data-mr=q]");
+        if (q) { try { q.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { q.scrollIntoView(); } setTimeout(() => q.focus(), 350); }
+        return;
+      }
       if (k === "next") { const q = queue[0]; if (q) { playTrack(q); dropFromQueue(q.id); } return; }
     }
     const pl = e.target.closest("[data-play]");
