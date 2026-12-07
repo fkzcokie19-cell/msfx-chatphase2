@@ -1797,7 +1797,7 @@ html.stkp-on,html.stkp-on body{overflow:hidden}
     <div class="segr"><div class="seg"><button type="button" data-seg="dm">Pribadi</button><button type="button" data-seg="room" class="on">Room</button></div></div>
     <div class="brand"><i class="lg"></i><b>MSFX</b><small>PRIVATE COMMUNITY</small></div>
     <div class="welcome" id="wel"></div>
-    <section class="hub" id="hub" aria-label="MSFX Market Hub"></section><div class="cstat" id="cstat"></div><button class="evcard" id="evcard" type="button" aria-label="Buka event MSFX Treasure Circle Official"><i aria-hidden="true">💎</i><span><b>MSFX Treasure Circle Official</b><small>Exclusive Community Event · 15 Okt – 30 Nov 2026</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="cmpcard" type="button" aria-label="Buka MSFX Competition"><i aria-hidden="true">🏆</i><span><b>MSFX COMPETITION</b><small>Weekly Competition · MSFX Points · MSFX Store</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="gccard" type="button" aria-label="Buka MSFX Game Center"><i aria-hidden="true">🎮</i><span><b>MSFX GAME CENTER</b><small>Play · Compete · Level Up</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="mrcard" type="button" hidden aria-label="Buka MSFX Music Room"><i aria-hidden="true">🎵</i><span><b>MSFX MUSIC ROOM</b><small>Dengar bareng · Spotify · Antrean bersama</small></span><em aria-hidden="true">›</em></button><nav id="tabs" aria-label="Rooms"></nav>
+    <section class="hub" id="hub" aria-label="MSFX Market Hub"></section><div class="cstat" id="cstat"></div><button class="evcard" id="evcard" type="button" aria-label="Buka event MSFX Treasure Circle Official"><i aria-hidden="true">💎</i><span><b>MSFX Treasure Circle Official</b><small>Exclusive Community Event · 15 Okt – 30 Nov 2026</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="cmpcard" type="button" aria-label="Buka MSFX Competition"><i aria-hidden="true">🏆</i><span><b>MSFX COMPETITION</b><small>Weekly Competition · MSFX Points · MSFX Store</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="gccard" type="button" aria-label="Buka MSFX Game Center"><i aria-hidden="true">🎮</i><span><b>MSFX GAME CENTER</b><small>Play · Compete · Level Up</small></span><em aria-hidden="true">›</em></button><button class="cmpcard" id="mrcard" type="button" hidden aria-label="Buka MSFX Music Room"><i aria-hidden="true">🎵</i><span><b>MSFX MUSIC ROOM</b><small>Dengar bareng · YouTube · Antrean bersama</small></span><em aria-hidden="true">›</em></button><nav id="tabs" aria-label="Rooms"></nav>
     <div class="sec">MEMBERS</div><div id="olist"><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:55%"></span></div><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:40%"></span></div><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:62%"></span></div><div class="ol-sk" aria-hidden="true"><span class="sk-a sm"></span><span class="sk-l" style="width:48%"></span></div></div>
     <div id="cpill" hidden><span id="cpt"></span><button class="lnk" id="cpl" type="button">Keluar call</button></div>
     <div class="me"><div class="av sm" id="meav"></div><b id="mename"></b><button class="lnk" id="editp" type="button" aria-label="Edit profil">✎</button><button class="lnk" id="out">Keluar</button></div>
@@ -1948,7 +1948,7 @@ const $ = s => document.querySelector(s);
    obat — ia cuma memaksa navigasi ke URL baru).
    BUILD di bawah dicap saat ZIP dibuat, dan version.json dicap dengan nilai
    yang sama. Kalau keduanya berbeda, halaman ini sudah basi. */
-const BUILD = "20261206-170213";
+const BUILD = "20261207-052224";
 (function verCheck() {
   let shown = false, t = 0;
   function bar() {
@@ -2757,24 +2757,31 @@ $("#evcard").onclick = () => EVT.open(); $("#evback").onclick = () => navBack();
 window.MSFX_GCX = { role: () => myRole, back: navBack, push: chatPush, token: f => auth.currentUser ? auth.currentUser.getIdToken(!!f) : Promise.resolve(null) };   // jembatan untuk game/gc.js (v38 Game Center UI)
 $("#gccard").onclick = () => window.MSFX_GC && window.MSFX_GC.open();
 $("#mrcard").onclick = () => window.MSFX_MR && window.MSFX_MR.open();
-/* v49 — GERBANG PELUNCURAN Music Room.
-   Music Room baru berfungsi setelah DUA hal disiapkan: Rules `firestore-rules-v49-MUSIC-USULAN.txt`
-   di-deploy, dan SPOTIFY_CLIENT_ID + SPOTIFY_CLIENT_SECRET diset di Netlify. Selama keduanya belum ada,
-   panel tetap terbuka tetapi pencarian lagu membalas 503 dan setiap tulis ditolak Firestore.
-   Karena itu, selama MR_STAFF_ONLY masih true kartunya HANYA tampil untuk staff: Anda bisa menguji
-   sendiri langsung di produksi tanpa member melihat menu yang belum berfungsi.
-   >>> SETELAH kedua hal itu siap: ubah satu baris di bawah menjadi `false`, lalu deploy. Selesai. <<< */
+/* v50 — GERBANG PELUNCURAN Music Room.
+   Music Room butuh DUA hal: Rules `firestore-rules-v51-MUSIC-USULAN.txt` di-deploy (SUDAH), dan
+   YOUTUBE_API_KEY diset di Netlify. Tanpa key-nya, panel tetap terbuka tetapi pencarian lagu
+   membalas 503 dengan kode `not_configured` — bukan diam, melainkan menyebut penyebabnya di layar.
+   Selama MR_STAFF_ONLY masih true kartunya HANYA tampil untuk staff: Anda bisa menguji sendiri
+   langsung di produksi tanpa member melihat menu yang belum tentu berfungsi.
+   >>> SETELAH musik terbukti berjalan: ubah satu baris di bawah menjadi `false`, lalu deploy. <<<
+
+   CATATAN v50: sumber musik pindah dari Spotify ke YouTube. Spotify Web API mewajibkan PEMILIK app
+   berlangganan Premium (HTTP 403 "Active premium subscription required for the owner of the app"),
+   dan Spotify Embed hanya memberi pratinjau 30 detik ke pendengar non-Premium. YouTube tidak punya
+   dua batasan itu. Skema field Firestore TIDAK berubah, jadi Rules v51 tetap berlaku apa adanya. */
 const MR_STAFF_ONLY = true;
 function paintMusicCard() {
   const c = $("#mrcard"); if (!c) return;
   c.hidden = MR_STAFF_ONLY && !STAFF();
 }
-/* v49: jembatan SEMPIT untuk MSFX MUSIC ROOM (music/mr.js).
+/* v50: jembatan SEMPIT untuk MSFX MUSIC ROOM (music/mr.js).
    Modul musik TIDAK menyentuh Firebase sendiri — seluruh aksesnya lewat delapan fungsi di bawah ini,
    supaya pemakaian Firestore untuk fitur ini terkumpul di satu tempat dan mudah diaudit.
-   Yang disimpan hanya METADATA lagu (id Spotify, judul, artis, sampul, durasi) dan keadaan pemutaran
-   bersama. TIDAK ADA audio yang disimpan maupun di-proxy: pemutaran terjadi di perangkat masing-masing
-   member lewat Spotify Embed resmi. Rules: firestore-rules-v49-MUSIC-USULAN.txt (belum di-deploy). */
+   Yang disimpan hanya METADATA lagu (id video YouTube, judul, kanal, sampul, durasi) dan keadaan
+   pemutaran bersama. TIDAK ADA audio yang disimpan, di-proxy, maupun diekstrak: pemutaran terjadi di
+   perangkat masing-masing member lewat IFrame Player YouTube resmi, yang kotaknya dibiarkan terlihat
+   sesuai ketentuan YouTube. Nama field tidak berubah dari versi Spotify, jadi Rules tetap sama:
+   firestore-rules-v51-MUSIC-USULAN.txt. */
 const MR_ROOMS = ["lounge", "focus", "party"];
 const mrOk = rid => MR_ROOMS.includes(rid);
 const mrRef = rid => doc(db, "musicRooms", rid);

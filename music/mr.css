@@ -39,8 +39,15 @@ html.mr-lock, html.mr-lock body { overflow: hidden; }
 .mr-npt b{display:block; font-size:13.5px; font-weight:800; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .mr-npt small{display:block; font-size:11.5px; color:var(--mut, #999); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .mr-npt em{display:block; margin-top:3px; font-style:normal; font-size:10.5px; color:var(--mut, #999); font-variant-numeric:tabular-nums;}
-.mr-embed{min-height:84px; margin-bottom:10px; border-radius:13px; overflow:hidden; border:1px solid var(--line, #222); background:var(--kg0d0d0d, #0d0d0d);}
-.mr-embed iframe{display:block; width:100%; border:0;}
+/* Kotak pemutar YouTube. Rasionya 16:9 dan DISEDIAKAN DI MUKA lewat aspect-ratio,
+   bukan dibiarkan iframe menentukan tingginya: tanpa itu, isi di bawahnya melompat
+   saat pemutar selesai dimuat. Kotak ini sengaja TIDAK pernah disembunyikan —
+   ketentuan YouTube melarang menyembunyikan pemutar untuk memutar audio saja. */
+.mr-embed{margin-bottom:10px; border-radius:13px; overflow:hidden; border:1px solid var(--line, #222); background:var(--kg0d0d0d, #0d0d0d);}
+.mr-embed:has(iframe), .mr-embed:has([data-mr=ytslot]){aspect-ratio:16/9;}
+.mr-embed iframe, .mr-embed [data-mr=ytslot]{display:block; width:100%; height:100%; border:0;}
+/* Jalan mundur untuk peramban tanpa :has() — min-height tetap menahan lompatan. */
+@supports not selector(:has(*)){ .mr-embed{min-height:180px;} }
 .mr-ctl{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;}
 .mr-b{flex:1 1 auto; min-width:120px; padding:11px 14px; border-radius:12px; cursor:pointer; font-size:13px; font-weight:800;
   border:1px solid rgba(var(--gold-rgb),.55); background:linear-gradient(180deg, rgba(var(--gold-rgb),.20), rgba(var(--gold-rgb),.07));

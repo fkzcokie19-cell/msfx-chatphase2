@@ -50,7 +50,7 @@ for e in entries:
 # tp2-. Prefix itu WAJIB: nama `news` ada di kedua proyek dengan isi berbeda
 # (Community = AI News Predictor, Terminal = Finnhub news), jadi tanpa prefix
 # salah satu menimpa yang lain saat deploy.
-COMMUNITY_FN = ['ai.js', 'companion.js', 'game.js', 'market.js', 'news-tick.js', 'news.js', 'points.js', 'push.js', 'recruit.js', 'spotify.js', 'store-expire.js', 'store.js', 'turn.js', 'welcome.js']   # v49: + spotify (pencarian lagu Music Room; metadata saja, tanpa audio)   # P2: + market.js (proxy harga; menggantikan API key yang dulu di-hard-code di index.html)
+COMMUNITY_FN = ['ai.js', 'companion.js', 'game.js', 'market.js', 'news-tick.js', 'news.js', 'points.js', 'push.js', 'recruit.js', 'store-expire.js', 'store.js', 'turn.js', 'welcome.js', 'youtube.js']   # v50: spotify -> youtube (pencarian lagu Music Room; metadata saja, tanpa audio)   # P2: + market.js (proxy harga; menggantikan API key yang dulu di-hard-code di index.html)
 P2_FN = ['terminal-session.js']
 TP2_FN = ['tp2-cryptoquote.js', 'tp2-entitlement.js', 'tp2-fedwatch.js', 'tp2-health.js', 'tp2-intelfeed.js', 'tp2-news.js', 'tp2-quote.js']
 EXPECT = sorted(COMMUNITY_FN + P2_FN + TP2_FN)

@@ -27,8 +27,24 @@
 //   * MODERATOR kehilangan hak menyematkan pesan (jadi FOUNDER/ADMIN saja).
 // Keduanya berasal dari v50, bukan dari Music Room.
 //
-// JANGAN LUPA: Music Room juga butuh SPOTIFY_CLIENT_ID dan SPOTIFY_CLIENT_SECRET
-// di environment Netlify. Tanpa itu, pencarian lagu membalas 503 not_configured.
+// JANGAN LUPA: Music Room juga butuh YOUTUBE_API_KEY di environment Netlify.
+// Tanpa itu, pencarian lagu membalas 503 not_configured.
+//
+// ----------------------------------------------------------------------------
+// CATATAN v50 — SUMBER MUSIK PINDAH KE YOUTUBE, RULES TIDAK BERUBAH
+// ----------------------------------------------------------------------------
+// Spotify Web API mewajibkan PEMILIK app berlangganan Premium (HTTP 403 "Active
+// premium subscription required for the owner of the app"), dan Spotify Embed
+// hanya memberi pratinjau 30 detik ke pendengar non-Premium. Karena itu sumber
+// musik pindah ke YouTube IFrame Player: gratis, lagu penuh untuk semua member.
+//
+// YANG BERUBAH DI BERKAS INI: HANYA KOMENTAR. Tidak ada satu baris aturan yang
+// berubah — nama field, batas panjang, dan seluruh syarat izinnya identik,
+// karena id video YouTube (11 karakter) muat di batas trackId yang sudah ada
+// (<= 40 karakter) dan URL thumbnail muat di batas trackImg (<= 300).
+//
+// >>> KALAU Rules v51 SUDAH DI-DEPLOY, TIDAK PERLU DI-PASTE ULANG. <<<
+// Komentar tidak dieksekusi Firestore, jadi versi yang sudah hidup tetap benar.
 // ============================================================================
 
 // MSFX Firestore Rules v50 (USULAN — BELUM DI-DEPLOY; butuh persetujuan Founder) = v49 + tingkatan role baru:
@@ -886,12 +902,16 @@ service cloud.firestore {
     // ===================================================================
     // v49 MUSIC — MSFX MUSIC ROOM
     // ===================================================================
-    // APA YANG DISIMPAN DI SINI: hanya METADATA lagu (id lagu Spotify, judul, artis, URL sampul,
+    // APA YANG DISIMPAN DI SINI: hanya METADATA lagu (id video YouTube, judul, kanal, URL sampul,
     // durasi) dan keadaan pemutaran bersama ("sedang memutar apa, dari posisi berapa, sedang jeda").
     // TIDAK ADA satu byte audio yang disimpan di Firestore, dan tidak ada audio yang di-proxy.
-    // Pemutaran terjadi di perangkat masing-masing member lewat Spotify Embed (iframe open.spotify.com):
-    // member yang login Spotify Premium di browser yang sama mendengar lagu penuh, member lain
-    // mendengar pratinjau 30 detik. Itu perilaku Spotify sendiri, bukan sesuatu yang diatur di sini.
+    // Pemutaran terjadi di perangkat masing-masing member lewat IFrame Player YouTube resmi, dan
+    // SEMUA member mendengar lagu penuh tanpa langganan apa pun. Ketentuan YouTube mewajibkan
+    // kotak pemutarnya tetap terlihat; klien mematuhi itu.
+    //
+    // Nama field di bawah TIDAK terikat ke penyedia mana pun: `trackId` menampung id apa pun yang
+    // panjangnya <= 40 karakter. Itulah sebabnya pindah dari Spotify (id 22 karakter) ke YouTube
+    // (id 11 karakter) tidak menyentuh satu baris aturan pun.
     //
     // MODEL KONTROL ("DJ bergilir"):
     //   * Kontrol dipegang satu orang lewat SEWA berbatas waktu (djUntil, maksimum 2 menit ke depan).
